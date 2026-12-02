@@ -1,0 +1,65 @@
+name: allaboutit
+
+networks:
+  edge_net:
+    driver: bridge
+  data_net:
+    driver: bridge
+    internal: true
+
+volumes:
+  caddy_data:
+  caddy_config:
+
+services:
+  caddy:
+    image: caddy:2.11-alpine
+    container_name: allaboutit_caddy
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "${GATEWAY_HTTP_PORT:-80}:80"
+      - "${GATEWAY_HTTPS_PORT:-443}:443"
+      - "${GATEWAY_HTTPS_PORT:-443}:443/udp"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+      ACME_EMAIL: ${ACME_EMAIL:-admin@allaboutit.local}
+      CL_USER_PORT: ${CL_USER_PORT:-5000}
+      CL_ADMIN_PORT: ${CL_ADMIN_PORT:-5100}
+      SERVER_PORT: ${SERVER_PORT:-3000}
+      AI_PORT: ${AI_PORT:-3100}
+    volumes:
+      - ./gateway/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - edge_net
+
+  # ----------------------------------------------------------------------------
+  # App Layers (profiles: ["apps"]) — Cloned from Framework *_Template repos
+  # Uncomment and configure per Task (T-002+: postgres/redis, cl_user, cl_admin, server, ai)
+  # ----------------------------------------------------------------------------
+  # cl_user:
+  #   profiles: ["apps"]
+  #   container_name: allaboutit_cl_user
+  #   expose: ["${CL_USER_PORT:-5000}"]
+  #   networks: [edge_net]
+  #
+  # cl_admin:
+  #   profiles: ["apps"]
+  #   container_name: allaboutit_cl_admin
+  #   expose: ["${CL_ADMIN_PORT:-5100}"]
+  #   networks: [edge_net]
+  #
+  # server:
+  #   profiles: ["apps"]
+  #   container_name: allaboutit_server
+  #   expose: ["${SERVER_PORT:-3000}"]
+  #   networks: [edge_net, data_net]
+  #
+  # ai:
+  #   profiles: ["apps"]
+  #   container_name: allaboutit_ai
+  #   expose: ["${AI_PORT:-3100}"]
+  #   networks: [edge_net, data_net]

@@ -1,0 +1,55 @@
+{
+	email {$ACME_EMAIL}
+	log {
+		output stdout
+		format json
+		level INFO
+	}
+}
+
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	handle /api/* {
+		reverse_proxy server:{$SERVER_PORT} {
+			flush_interval -1
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	handle /ai/* {
+		reverse_proxy ai:{$AI_PORT} {
+			flush_interval -1
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	handle /admin* {
+		reverse_proxy cl_admin:{$CL_ADMIN_PORT} {
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	handle {
+		reverse_proxy cl_user:{$CL_USER_PORT} {
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	handle_errors {
+		header Content-Type application/json
+		respond `{"error":"Bad Gateway","status":{err.status_code},"message":"Upstream service is unavailable"}` {err.status_code}
+	}
+}
