@@ -1,0 +1,8 @@
+/* eslint-disable */
+export default async () => {
+    const t = {
+        ["./modules/example/entities/example.entity.js"]: await import("./modules/example/entities/example.entity.js"),
+        ["./modules/health/health.controller.js"]: await import("./modules/health/health.controller.js")
+    };
+    return { "@nestjs/swagger/plugin": { "models": [[import("./modules/example/dto/create-example.dto.js"), { "CreateExampleDto": { name: { required: true, type: () => String, maxLength: 100 }, description: { required: false, type: () => String, maxLength: 500 }, isActive: { required: false, type: () => Boolean } } }], [import("./modules/example/dto/update-example.dto.js"), { "UpdateExampleDto": {} }], [import("./modules/example/entities/example.entity.js"), { "ExampleEntity": { id: { required: true, type: () => String }, name: { required: true, type: () => String }, description: { required: false, type: () => String }, isActive: { required: true, type: () => Boolean }, createdAt: { required: true, type: () => String }, updatedAt: { required: true, type: () => String } } }]], "controllers": [[import("./modules/example/controllers/example.controller.js"), { "ExampleController": { "findAll": { type: [t["./modules/example/entities/example.entity.js"].ExampleEntity] }, "findOne": { type: t["./modules/example/entities/example.entity.js"].ExampleEntity }, "create": { type: t["./modules/example/entities/example.entity.js"].ExampleEntity }, "update": { type: t["./modules/example/entities/example.entity.js"].ExampleEntity }, "remove": {} } }], [import("./modules/health/health.controller.js"), { "HealthController": { "check": { type: t["./modules/health/health.controller.js"].HealthStatus } } }]] } };
+};

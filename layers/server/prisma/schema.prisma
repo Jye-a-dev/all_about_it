@@ -1,0 +1,193 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  directUrl  = env("DIRECT_URL")
+  extensions = [vector]
+}
+
+enum Role {
+  GUEST
+  MEMBER
+  CONTRIBUTOR
+  ADMIN
+}
+
+enum TemplateStatus {
+  APPROVED
+  PENDING_REVIEW
+  ARCHIVED
+}
+
+enum SyncSource {
+  GOOGLE_SHEETS
+  GOOGLE_DRIVE
+  GITHUB_TELEMETRY
+}
+
+enum SyncStatus {
+  SUCCESS
+  FAILED
+  ROLLED_BACK
+}
+
+model User {
+  id                         String              @id @default(uuid()) @db.Uuid
+  githubId                   String              @unique @map("github_id")
+  username                   String
+  email                      String?
+  avatarUrl                  String?             @map("avatar_url")
+  role                       Role                @default(MEMBER)
+  githubAccessTokenEncrypted String?             @map("github_access_token_encrypted")
+  createdAt                  DateTime            @default(now()) @map("created_at")
+  updatedAt                  DateTime            @updatedAt @map("updated_at")
+
+  registrySnapshots          RegistrySnapshot[]
+  presets                    Preset[]
+  skillProgress              UserSkillProgress[]
+  syncLogs                   SyncLog[]
+  aiLogs                     AiLog[]
+
+  @@map("users")
+}
+
+model RegistrySnapshot {
+  id             String    @id @default(uuid()) @db.Uuid
+  versionHash    String    @unique @map("version_hash")
+  rawPayloadJson Json      @map("raw_payload_json")
+  isActive       Boolean   @default(false) @map("is_active")
+  syncedById     String?   @map("synced_by_id") @db.Uuid
+  syncedBy       User?     @relation(fields: [syncedById], references: [id], onDelete: SetNull)
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  syncLogs       SyncLog[]
+
+  @@index([isActive])
+  @@map("registry_snapshots")
+}
+
+model TechStack {
+  id           String         @id @default(uuid()) @db.Uuid
+  slug         String         @unique
+  layer        String
+  name         String
+  language     String?
+  repoUrl      String?        @map("repo_url")
+  defaultPort  Int?           @map("default_port")
+  byColor      String?        @map("by_color")
+  archType     String?        @map("arch_type")
+  scaleTags    String[]       @default([]) @map("scale_tags")
+  ratingScore  Float          @default(0) @map("rating_score")
+  stars        Int            @default(0)
+  lastCommitAt DateTime?      @map("last_commit_at")
+  isStale      Boolean        @default(false) @map("is_stale")
+  status       TemplateStatus @default(APPROVED)
+  isActive     Boolean        @default(true) @map("is_active")
+  createdAt    DateTime       @default(now()) @map("created_at")
+  updatedAt    DateTime       @updatedAt @map("updated_at")
+
+  @@index([layer, isActive, status])
+  @@map("tech_stacks")
+}
+
+model Preset {
+  id                 String   @id @default(uuid()) @db.Uuid
+  ownerId            String   @map("owner_id") @db.Uuid
+  owner              User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  title              String
+  field              String?
+  domain             String?
+  scale              String
+  selectedLayersJson Json     @map("selected_layers_json")
+  generatedEnv       String   @map("generated_env") @db.Text
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  @@index([ownerId])
+  @@map("presets")
+}
+
+model SkillNode {
+  id         String              @id @default(uuid()) @db.Uuid
+  slug       String              @unique
+  pillar     String
+  category   String
+  title      String
+  byColor    String?             @map("by_color")
+  sourcePath String?             @map("source_path")
+  contentMd  String              @map("content_md") @db.Text
+  parentId   String?             @map("parent_id") @db.Uuid
+  parent     SkillNode?          @relation("SkillNodeHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children   SkillNode[]         @relation("SkillNodeHierarchy")
+  sortOrder  Int                 @default(0) @map("sort_order")
+  createdAt  DateTime            @default(now()) @map("created_at")
+  updatedAt  DateTime            @updatedAt @map("updated_at")
+
+  progress   UserSkillProgress[]
+
+  @@index([pillar, category])
+  @@index([parentId])
+  @@map("skill_nodes")
+}
+
+model UserSkillProgress {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  nodeId    String    @map("node_id") @db.Uuid
+  node      SkillNode @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  completed Boolean   @default(false)
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  @@unique([userId, nodeId])
+  @@map("user_skill_progress")
+}
+
+model SyncLog {
+  id               String            @id @default(uuid()) @db.Uuid
+  source           SyncSource
+  status           SyncStatus
+  triggeredById    String?           @map("triggered_by_id") @db.Uuid
+  triggeredBy      User?             @relation(fields: [triggeredById], references: [id], onDelete: SetNull)
+  snapshotId       String?           @map("snapshot_id") @db.Uuid
+  snapshot         RegistrySnapshot? @relation(fields: [snapshotId], references: [id], onDelete: SetNull)
+  recordsProcessed Int               @default(0) @map("records_processed")
+  errorDetailsJson Json?             @map("error_details_json")
+  durationMs       Int?              @map("duration_ms")
+  createdAt        DateTime          @default(now()) @map("created_at")
+
+  @@index([source, status])
+  @@map("sync_logs")
+}
+
+model AiLog {
+  id           String   @id @default(uuid()) @db.Uuid
+  ownerId      String   @map("owner_id") @db.Uuid
+  owner        User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  prompt       String   @db.Text
+  responseJson Json     @map("response_json")
+  tokensUsed   Int      @default(0) @map("tokens_used")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@index([ownerId])
+  @@map("ai_logs")
+}
+
+model KnowledgeChunk {
+  id         String                      @id @default(uuid()) @db.Uuid
+  sourcePath String                      @map("source_path")
+  pillar     String
+  category   String
+  byColor    String?                     @map("by_color")
+  content    String                      @db.Text
+  embedding  Unsupported("vector(768)")?
+  createdAt  DateTime                    @default(now()) @map("created_at")
+  updatedAt  DateTime                    @updatedAt @map("updated_at")
+
+  @@index([pillar, category])
+  @@map("knowledge_chunks")
+}
