@@ -10,6 +10,7 @@ networks:
 volumes:
   caddy_data:
   caddy_config:
+  redis_data:
 
 services:
   caddy:
@@ -35,6 +36,32 @@ services:
       - caddy_config:/config
     networks:
       - edge_net
+
+  redis:
+    image: redis:7-alpine
+    container_name: allaboutit_redis
+    restart: unless-stopped
+    command:
+      [
+        "redis-server",
+        "--requirepass",
+        "${REDIS_PASSWORD}",
+        "--appendonly",
+        "yes",
+        "--appendfsync",
+        "everysec",
+      ]
+    expose:
+      - "${REDIS_PORT:-6379}"
+    volumes:
+      - redis_data:/data
+    networks:
+      - data_net
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$REDIS_PASSWORD\" ping | grep PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   # ----------------------------------------------------------------------------
   # App Layers (profiles: ["apps"]) — Cloned from Framework *_Template repos

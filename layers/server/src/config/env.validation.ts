@@ -10,6 +10,23 @@ export const envSchema = z.object({
   LOG_LEVEL: z
     .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
     .default('debug'),
+  DATABASE_URL: z.string().trim().min(1).optional(),
+  DIRECT_URL: z.string().trim().min(1).optional(),
+  REDIS_URL: z
+    .string()
+    .trim()
+    .min(1, 'REDIS_URL is required')
+    .refine(
+      (value) => {
+        try {
+          const parsed = new URL(value);
+          return parsed.protocol === 'redis:' || parsed.protocol === 'rediss:';
+        } catch {
+          return false;
+        }
+      },
+      { message: 'REDIS_URL must be a valid redis:// or rediss:// connection string' },
+    ),
   OBSERVE_APP_KEY: z.string().optional(),
   OBSERVE_APP_SECRET: z.string().optional(),
 });

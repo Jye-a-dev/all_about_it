@@ -7,6 +7,9 @@ import { LoggerModule } from 'nestjs-pino';
 import { type EnvConfig, validateEnv } from './config/env.validation.js';
 import { ExampleModule } from './modules/example/example.module.js';
 import { HealthModule } from './modules/health/health.module.js';
+import { PrismaModule } from './prisma/prisma.module.js';
+import { QueueModule } from './queue/queue.module.js';
+import { RedisModule } from './redis/redis.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -53,6 +56,9 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
       appSecret: process.env.OBSERVE_APP_SECRET ?? 'YOUR_APP_SECRET',
       serviceId: 'nest_template',
     }),
+    PrismaModule,
+    RedisModule,
+    QueueModule,
     HealthModule,
     ExampleModule,
   ],
