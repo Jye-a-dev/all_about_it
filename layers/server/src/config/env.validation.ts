@@ -130,6 +130,15 @@ export const envSchema = z
     GOOGLE_SHEETS_FRAMEWORK_ID: z.string().optional().default(''),
     GOOGLE_DRIVE_KNOWLEDGE_FOLDER_ID: z.string().optional().default(''),
     GOOGLE_DRIVE_PROGLANG_FOLDER_ID: z.string().optional().default(''),
+    CMS_SYNC_CRON: z
+      .string()
+      .trim()
+      .min(1, 'CMS_SYNC_CRON must not be empty')
+      .default('0 */6 * * *')
+      .refine((value) => value.split(/\s+/).length === 5, {
+        message: 'CMS_SYNC_CRON must be a valid 5-field cron expression',
+      }),
+    CMS_SYNC_CRON_ENABLED: z.enum(['true', 'false']).optional(),
     AI_SERVICE_URL: z
       .string()
       .trim()
@@ -201,7 +210,9 @@ export const envSchema = z
     }
   });
 
-export type EnvConfig = z.infer<typeof envSchema>;
+export type EnvConfig = Omit<z.infer<typeof envSchema>, 'CMS_SYNC_CRON_ENABLED'> & {
+  CMS_SYNC_CRON_ENABLED: boolean;
+};
 
 export function validateEnv(config: Record<string, unknown>): EnvConfig {
   const parsed = envSchema.safeParse(config);
@@ -214,5 +225,13 @@ export function validateEnv(config: Record<string, unknown>): EnvConfig {
     throw new Error(`Invalid environment variables:\n${formattedIssues}`);
   }
 
-  return parsed.data;
+  const cronEnabled =
+    parsed.data.CMS_SYNC_CRON_ENABLED !== undefined
+      ? parsed.data.CMS_SYNC_CRON_ENABLED === 'true'
+      : parsed.data.NODE_ENV === 'production';
+
+  return {
+    ...parsed.data,
+    CMS_SYNC_CRON_ENABLED: cronEnabled,
+  };
 }

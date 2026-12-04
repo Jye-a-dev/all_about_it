@@ -1,0 +1,318 @@
+import { createHash } from 'node:crypto';
+import { InjectQueue } from '@nestjs/bullmq';
+import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Prisma, SyncSource, SyncStatus, TemplateStatus } from '@prisma/client';
+import type { Queue } from 'bullmq';
+import type { EnvConfig } from '../config/env.validation.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { CMS_SYNC_QUEUE, type CmsSyncJobData } from '../queue/queue.constants.js';
+import { REDIS_CACHE_KEYS } from '../redis/redis.constants.js';
+import { RedisService } from '../redis/redis.service.js';
+import { CmsValidationException, CmsValidatorService } from './cms-validator.service.js';
+import type { ValidatedRegistryPayload } from './cms.types.js';
+import { GoogleWorkspaceConnector } from './google-workspace.connector.js';
+
+export interface SyncExecutionOptions {
+  triggeredById?: string;
+  dryRun?: boolean;
+}
+
+export interface SyncExecutionResult {
+  versionHash: string;
+  snapshotId: string | null;
+  recordsProcessed: number;
+  durationMs: number;
+  dryRun: boolean;
+}
+
+export interface AsyncSyncResult {
+  queued: boolean;
+  jobId: string;
+  queue: string;
+}
+
+@Injectable()
+export class CmsSyncService implements OnModuleInit {
+  private readonly logger = new Logger(CmsSyncService.name);
+
+  constructor(
+    private readonly connector: GoogleWorkspaceConnector,
+    private readonly validator: CmsValidatorService,
+    private readonly prisma: PrismaService,
+    private readonly redisService: RedisService,
+    private readonly configService: ConfigService<EnvConfig, true>,
+    @InjectQueue(CMS_SYNC_QUEUE) private readonly cmsSyncQueue: Queue<CmsSyncJobData>,
+  ) {}
+
+  async onModuleInit(): Promise<void> {
+    const cronEnabled = this.configService.get('CMS_SYNC_CRON_ENABLED', { infer: true });
+    if (!cronEnabled) {
+      return;
+    }
+
+    const cronPattern = this.configService.get('CMS_SYNC_CRON', { infer: true });
+    try {
+      await this.cmsSyncQueue.upsertJobScheduler(
+        'cms-sync-repeatable',
+        { pattern: cronPattern },
+        {
+          name: 'sync-sheets',
+          data: {
+            triggeredBy: 'cron',
+            timestamp: new Date().toISOString(),
+          },
+        },
+      );
+      this.logger.log(`Registered CMS sync repeatable job with cron "${cronPattern}"`);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      this.logger.warn(`Skipping CMS sync cron registration (Redis/BullMQ unavailable): ${reason}`);
+    }
+  }
+
+  async enqueueAsyncSync(triggeredById?: string): Promise<AsyncSyncResult> {
+    const job = await this.cmsSyncQueue.add('sync-sheets', {
+      triggeredBy: triggeredById,
+      timestamp: new Date().toISOString(),
+    });
+    return {
+      queued: true,
+      jobId: String(job.id ?? 'unknown'),
+      queue: CMS_SYNC_QUEUE,
+    };
+  }
+
+  async syncAll(options: SyncExecutionOptions = {}): Promise<SyncExecutionResult> {
+    const startedAt = performance.now();
+    const dryRun = Boolean(options.dryRun);
+
+    const extraction = await this.connector.fetchAll();
+
+    let payload: ValidatedRegistryPayload;
+    try {
+      payload = this.validator.validateAndNormalize(extraction);
+    } catch (error) {
+      if (error instanceof CmsValidationException) {
+        const durationMs = Math.max(1, Math.round(performance.now() - startedAt));
+        if (!dryRun) {
+          await this.recordFailedSyncLog(options.triggeredById, error, durationMs);
+        }
+      }
+      throw error;
+    }
+
+    const versionHash = this.computeVersionHash(payload);
+    const recordsProcessed =
+      payload.techStacks.length + payload.combinations.length + payload.skillsTree.length;
+
+    if (dryRun) {
+      return {
+        versionHash,
+        snapshotId: null,
+        recordsProcessed,
+        durationMs: Math.max(1, Math.round(performance.now() - startedAt)),
+        dryRun: true,
+      };
+    }
+
+    const { snapshotId, approvedTemplates } = await this.prisma.$transaction(async (tx) => {
+      await tx.registrySnapshot.updateMany({
+        where: { isActive: true },
+        data: { isActive: false },
+      });
+
+      const rawPayloadJson = payload as unknown as Prisma.InputJsonValue;
+      const snapshot = await tx.registrySnapshot.upsert({
+        where: { versionHash },
+        create: {
+          versionHash,
+          rawPayloadJson,
+          isActive: true,
+          syncedById: options.triggeredById ?? null,
+        },
+        update: {
+          rawPayloadJson,
+          isActive: true,
+          syncedById: options.triggeredById ?? null,
+        },
+      });
+
+      const activeSlugs: string[] = [];
+      for (const stack of payload.techStacks) {
+        activeSlugs.push(stack.slug);
+        await tx.techStack.upsert({
+          where: { slug: stack.slug },
+          create: {
+            slug: stack.slug,
+            layer: stack.layer,
+            name: stack.name,
+            language: stack.language,
+            repoUrl: stack.repoUrl,
+            defaultPort: stack.defaultPort,
+            byColor: stack.byColor,
+            archType: stack.archType,
+            scaleTags: stack.scaleTags,
+            ratingScore: stack.ratingScore,
+            status: TemplateStatus.APPROVED,
+            isActive: true,
+          },
+          update: {
+            layer: stack.layer,
+            name: stack.name,
+            language: stack.language,
+            repoUrl: stack.repoUrl,
+            defaultPort: stack.defaultPort,
+            byColor: stack.byColor,
+            archType: stack.archType,
+            scaleTags: stack.scaleTags,
+            ratingScore: stack.ratingScore,
+            isActive: true,
+          },
+        });
+      }
+
+      if (activeSlugs.length > 0) {
+        await tx.techStack.updateMany({
+          where: {
+            slug: { notIn: activeSlugs },
+            isActive: true,
+          },
+          data: { isActive: false },
+        });
+      }
+
+      for (const node of payload.skillsTree) {
+        await tx.skillNode.upsert({
+          where: { slug: node.slug },
+          create: {
+            slug: node.slug,
+            pillar: node.pillar,
+            category: node.category,
+            title: node.title,
+            byColor: node.byColor,
+            sourcePath: node.sourcePath,
+            contentMd: node.contentMd,
+            sortOrder: node.sortOrder,
+          },
+          update: {
+            pillar: node.pillar,
+            category: node.category,
+            title: node.title,
+            byColor: node.byColor,
+            sourcePath: node.sourcePath,
+            contentMd: node.contentMd,
+            sortOrder: node.sortOrder,
+          },
+        });
+      }
+
+      const templates = await tx.techStack.findMany({
+        where: { isActive: true, status: TemplateStatus.APPROVED },
+        orderBy: [{ layer: 'asc' }, { ratingScore: 'desc' }],
+      });
+
+      const txDurationMs = Math.max(1, Math.round(performance.now() - startedAt));
+      await tx.syncLog.create({
+        data: {
+          source: SyncSource.GOOGLE_SHEETS,
+          status: SyncStatus.SUCCESS,
+          triggeredById: options.triggeredById ?? null,
+          snapshotId: snapshot.id,
+          recordsProcessed,
+          durationMs: txDurationMs,
+        },
+      });
+
+      return { snapshotId: snapshot.id, approvedTemplates: templates };
+    });
+
+    await this.warmRedisCaches(versionHash, snapshotId, payload, approvedTemplates);
+
+    return {
+      versionHash,
+      snapshotId,
+      recordsProcessed,
+      durationMs: Math.max(1, Math.round(performance.now() - startedAt)),
+      dryRun: false,
+    };
+  }
+
+  async getRecentSyncLogs(limit = 20) {
+    const safeLimit = Math.min(Math.max(1, limit), 100);
+    return this.prisma.syncLog.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: safeLimit,
+      include: {
+        triggeredBy: {
+          select: { id: true, username: true, role: true },
+        },
+        snapshot: {
+          select: { id: true, versionHash: true, isActive: true },
+        },
+      },
+    });
+  }
+
+  private computeVersionHash(payload: ValidatedRegistryPayload): string {
+    const canonical = {
+      version: payload.version,
+      techStacks: payload.techStacks,
+      combinations: payload.combinations,
+      note: payload.note,
+      tutorial: payload.tutorial,
+      calculator: payload.calculator,
+      skillsTree: payload.skillsTree,
+    };
+    return createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
+  }
+
+  private async recordFailedSyncLog(
+    triggeredById: string | undefined,
+    error: CmsValidationException,
+    durationMs: number,
+  ): Promise<void> {
+    try {
+      await this.prisma.syncLog.create({
+        data: {
+          source: SyncSource.GOOGLE_SHEETS,
+          status: SyncStatus.FAILED,
+          triggeredById: triggeredById ?? null,
+          recordsProcessed: 0,
+          errorDetailsJson: error.errors as unknown as Prisma.InputJsonValue,
+          durationMs,
+        },
+      });
+    } catch (logError) {
+      this.logger.error(
+        `Failed to persist SyncLog error record: ${
+          logError instanceof Error ? logError.message : String(logError)
+        }`,
+      );
+    }
+  }
+
+  private async warmRedisCaches(
+    versionHash: string,
+    snapshotId: string,
+    payload: ValidatedRegistryPayload,
+    approvedTemplates: unknown[],
+  ): Promise<void> {
+    try {
+      await Promise.all([
+        this.redisService.setJson(REDIS_CACHE_KEYS.REGISTRY_ACTIVE, {
+          versionHash,
+          snapshotId,
+          ...payload,
+        }),
+        this.redisService.setJson(REDIS_CACHE_KEYS.TEMPLATES_APPROVED, approvedTemplates),
+        this.redisService.setJson(REDIS_CACHE_KEYS.SKILLS_TREE, payload.skillsTree),
+      ]);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      this.logger.warn(
+        `Redis cache warm-up failed after DB commit (non-fatal): ${reason}`,
+      );
+    }
+  }
+}

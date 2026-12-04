@@ -1,6 +1,7 @@
 import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
-import { Logger } from '@nestjs/common';
+import { Inject, Logger, Optional, forwardRef } from '@nestjs/common';
 import type { Job } from 'bullmq';
+import { CmsSyncService } from '../cms/cms-sync.service.js';
 import {
   CMS_SYNC_QUEUE,
   type CmsSyncJobData,
@@ -12,6 +13,14 @@ import {
 export class CmsSyncProcessor extends WorkerHost {
   private readonly logger = new Logger(CmsSyncProcessor.name);
   private hasLoggedWorkerError = false;
+
+  constructor(
+    @Optional()
+    @Inject(forwardRef(() => CmsSyncService))
+    private readonly cmsSyncService?: CmsSyncService,
+  ) {
+    super();
+  }
 
   @OnWorkerEvent('error')
   onWorkerError(error: Error): void {
@@ -31,7 +40,7 @@ export class CmsSyncProcessor extends WorkerHost {
     this.hasLoggedWorkerError = false;
   }
 
-  process(
+  async process(
     job: Job<CmsSyncJobData, CmsSyncJobResult, CmsSyncJobName>,
   ): Promise<CmsSyncJobResult> {
     const processedAt = new Date().toISOString();
@@ -39,34 +48,40 @@ export class CmsSyncProcessor extends WorkerHost {
 
     switch (job.name) {
       case 'test-ping':
-        return Promise.resolve({
+        return {
           ok: true,
           jobName: job.name,
           jobId: job.id,
           processedAt,
           message: 'BullMQ cms-sync-queue test-ping completed',
-        });
+        };
       case 'sync-sheets':
-        return Promise.resolve({
+      case 'sync-drive': {
+        if (!this.cmsSyncService) {
+          return {
+            ok: true,
+            jobName: job.name,
+            jobId: job.id,
+            processedAt,
+            message: `${job.name} job received by worker`,
+          };
+        }
+        const triggeredById =
+          job.data?.triggeredBy && job.data.triggeredBy !== 'cron'
+            ? job.data.triggeredBy
+            : undefined;
+        const result = await this.cmsSyncService.syncAll({ triggeredById });
+        return {
           ok: true,
           jobName: job.name,
           jobId: job.id,
           processedAt,
-          message: 'sync-sheets job received by worker',
-        });
-      case 'sync-drive':
-        return Promise.resolve({
-          ok: true,
-          jobName: job.name,
-          jobId: job.id,
-          processedAt,
-          message: 'sync-drive job received by worker',
-        });
+          message: `${job.name} completed (${result.recordsProcessed} records, snapshot=${result.snapshotId ?? 'dry-run'})`,
+        };
+      }
       default: {
         const exhaustiveCheck: never = job.name;
-        return Promise.reject(
-          new Error(`Unsupported CMS sync job: ${String(exhaustiveCheck)}`),
-        );
+        throw new Error(`Unsupported CMS sync job: ${String(exhaustiveCheck)}`);
       }
     }
   }

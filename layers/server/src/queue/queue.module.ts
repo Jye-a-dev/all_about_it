@@ -1,7 +1,8 @@
 import { BullModule, InjectQueue } from '@nestjs/bullmq';
-import { Logger, Module, type OnModuleInit } from '@nestjs/common';
+import { Logger, Module, type OnModuleInit, forwardRef } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { ConnectionOptions, Queue } from 'bullmq';
+import { CmsModule } from '../cms/cms.module.js';
 import type { EnvConfig } from '../config/env.validation.js';
 import { CmsSyncProcessor } from './cms-sync.processor.js';
 import { CMS_SYNC_QUEUE } from './queue.constants.js';
@@ -47,6 +48,7 @@ function buildBullConnection(redisUrl: string): ConnectionOptions {
     BullModule.registerQueue({
       name: CMS_SYNC_QUEUE,
     }),
+    forwardRef(() => CmsModule),
   ],
   providers: [CmsSyncProcessor],
   exports: [BullModule],

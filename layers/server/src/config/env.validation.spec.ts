@@ -23,6 +23,28 @@ describe('validateEnv', () => {
     expect(parsed.NODE_ENV).toBe('development');
     expect(parsed.JWT_SECRET.length).toBeGreaterThanOrEqual(32);
     expect(parsed.TOKEN_ENCRYPTION_KEY).toMatch(/^[0-9a-fA-F]{64}$/);
+    expect(parsed.CMS_SYNC_CRON).toBe('0 */6 * * *');
+    expect(parsed.CMS_SYNC_CRON_ENABLED).toBe(false);
+  });
+
+  it('rejects invalid CMS_SYNC_CRON format and defaults CMS_SYNC_CRON_ENABLED to true in production', () => {
+    expect(() =>
+      validateEnv({ ...baseValidEnv, CMS_SYNC_CRON: 'invalid-cron' }),
+    ).toThrow(/CMS_SYNC_CRON/);
+
+    const prodParsed = validateEnv({
+      ...baseValidEnv,
+      NODE_ENV: 'production',
+      JWT_SECRET: 'a'.repeat(32),
+      GITHUB_CLIENT_ID: 'gh-client-id',
+      GITHUB_CLIENT_SECRET: 'gh-client-secret',
+      TOKEN_ENCRYPTION_KEY: 'b'.repeat(64),
+      GOOGLE_SERVICE_ACCOUNT_JSON_BASE64: 'e30=',
+      GOOGLE_SHEETS_FRAMEWORK_ID: 'sheet-id',
+      GOOGLE_DRIVE_KNOWLEDGE_FOLDER_ID: 'knowledge-id',
+      GOOGLE_DRIVE_PROGLANG_FOLDER_ID: 'proglang-id',
+    });
+    expect(prodParsed.CMS_SYNC_CRON_ENABLED).toBe(true);
   });
 
   it('rejects invalid TOKEN_ENCRYPTION_KEY format', () => {

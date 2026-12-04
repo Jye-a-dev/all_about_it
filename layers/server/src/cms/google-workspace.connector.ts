@@ -1,0 +1,367 @@
+import { Injectable, InternalServerErrorException, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { GoogleAuth } from 'google-auth-library';
+import type { EnvConfig } from '../config/env.validation.js';
+import {
+  CALCULATOR_TAB,
+  COMBINATION_TAB,
+  GOOGLE_READONLY_SCOPES,
+  NOTE_TAB,
+  TECH_STACK_TABS,
+  TUTORIAL_TAB,
+} from './cms.constants.js';
+import type {
+  DrivePillar,
+  ParsedCombinationRow,
+  ParsedDriveSkillNode,
+  ParsedNoteData,
+  ParsedTechStackRow,
+  RawCmsExtraction,
+} from './cms.types.js';
+import {
+  parseCalculatorSheet,
+  parseCombinationSheet,
+  parseNoteSheet,
+  parseTechStackSheet,
+  parseTutorialSheet,
+} from './google-sheets.parser.js';
+
+interface ServiceAccountCredentials {
+  client_email: string;
+  private_key: string;
+  project_id?: string;
+}
+
+interface SheetsMetadataResponse {
+  sheets?: Array<{
+    properties?: {
+      title?: string;
+    };
+  }>;
+}
+
+interface SheetsValuesResponse {
+  values?: string[][];
+}
+
+interface DriveFileEntry {
+  id: string;
+  name: string;
+  mimeType: string;
+  description?: string;
+}
+
+interface DriveListResponse {
+  files?: DriveFileEntry[];
+  nextPageToken?: string;
+}
+
+const GOOGLE_DOC_MIME = 'application/vnd.google-apps.document';
+const GOOGLE_FOLDER_MIME = 'application/vnd.google-apps.folder';
+
+@Injectable()
+export class GoogleWorkspaceConnector {
+  private readonly logger = new Logger(GoogleWorkspaceConnector.name);
+
+  constructor(private readonly configService: ConfigService<EnvConfig, true>) {}
+
+  async fetchAll(): Promise<RawCmsExtraction> {
+    const spreadsheetId = this.configService.get('GOOGLE_SHEETS_FRAMEWORK_ID', { infer: true });
+    const knowledgeFolderId = this.configService.get('GOOGLE_DRIVE_KNOWLEDGE_FOLDER_ID', {
+      infer: true,
+    });
+    const progLangFolderId = this.configService.get('GOOGLE_DRIVE_PROGLANG_FOLDER_ID', {
+      infer: true,
+    });
+
+    if (!spreadsheetId || !knowledgeFolderId || !progLangFolderId) {
+      throw new InternalServerErrorException(
+        'Missing Google Workspace CMS configuration (spreadsheet or Drive folder IDs)',
+      );
+    }
+
+    const accessToken = await this.getReadonlyAccessToken();
+    const availableTabs = await this.fetchSpreadsheetTabTitles(spreadsheetId, accessToken);
+    const activeTabSet = new Set(availableTabs.filter((title) => !title.startsWith('_')));
+
+    const techStacks: ParsedTechStackRow[] = [];
+    const tabsRead: string[] = [];
+
+    for (const tab of TECH_STACK_TABS) {
+      if (!activeTabSet.has(tab)) {
+        continue;
+      }
+      const rows = await this.fetchSheetValues(spreadsheetId, tab, accessToken);
+      techStacks.push(...parseTechStackSheet(tab, rows));
+      tabsRead.push(tab);
+    }
+
+    let combinations: ParsedCombinationRow[] = [];
+    if (activeTabSet.has(COMBINATION_TAB)) {
+      const rows = await this.fetchSheetValues(spreadsheetId, COMBINATION_TAB, accessToken);
+      combinations = parseCombinationSheet(rows, COMBINATION_TAB);
+      tabsRead.push(COMBINATION_TAB);
+    }
+
+    let note: ParsedNoteData = { colors: [], terms: [] };
+    if (activeTabSet.has(NOTE_TAB)) {
+      const rows = await this.fetchSheetValues(spreadsheetId, NOTE_TAB, accessToken);
+      note = parseNoteSheet(rows);
+      tabsRead.push(NOTE_TAB);
+    }
+
+    const tutorial = activeTabSet.has(TUTORIAL_TAB)
+      ? parseTutorialSheet(await this.fetchSheetValues(spreadsheetId, TUTORIAL_TAB, accessToken))
+      : [];
+    if (activeTabSet.has(TUTORIAL_TAB)) {
+      tabsRead.push(TUTORIAL_TAB);
+    }
+
+    const calculator = activeTabSet.has(CALCULATOR_TAB)
+      ? parseCalculatorSheet(
+          await this.fetchSheetValues(spreadsheetId, CALCULATOR_TAB, accessToken),
+        )
+      : [];
+    if (activeTabSet.has(CALCULATOR_TAB)) {
+      tabsRead.push(CALCULATOR_TAB);
+    }
+
+    const [knowledgeNodes, progLangNodes] = await Promise.all([
+      this.fetchDrivePillar('Knowledge', knowledgeFolderId, accessToken),
+      this.fetchDrivePillar('Programming_Language', progLangFolderId, accessToken),
+    ]);
+
+    return {
+      techStacks,
+      combinations,
+      note,
+      tutorial,
+      calculator,
+      skillNodes: [...knowledgeNodes, ...progLangNodes],
+      metadata: {
+        spreadsheetId,
+        tabsRead,
+        fetchedAt: new Date().toISOString(),
+      },
+    };
+  }
+
+  private async getReadonlyAccessToken(): Promise<string> {
+    const encoded = this.configService.get('GOOGLE_SERVICE_ACCOUNT_JSON_BASE64', { infer: true });
+    if (!encoded) {
+      throw new InternalServerErrorException('GOOGLE_SERVICE_ACCOUNT_JSON_BASE64 is not configured');
+    }
+
+    let credentials: ServiceAccountCredentials;
+    try {
+      const decoded = Buffer.from(encoded, 'base64').toString('utf8');
+      credentials = JSON.parse(decoded) as ServiceAccountCredentials;
+    } catch {
+      // Never log decoded credential payload.
+      throw new InternalServerErrorException(
+        'Failed to decode GOOGLE_SERVICE_ACCOUNT_JSON_BASE64 credentials',
+      );
+    }
+
+    if (!credentials.client_email || !credentials.private_key) {
+      throw new InternalServerErrorException('Invalid Google Service Account credential fields');
+    }
+
+    const auth = new GoogleAuth({
+      credentials,
+      scopes: [...GOOGLE_READONLY_SCOPES],
+    });
+    const client = await auth.getClient();
+    const tokenResponse = await client.getAccessToken();
+    const token = tokenResponse.token;
+    if (!token) {
+      throw new InternalServerErrorException('Unable to acquire Google readonly access token');
+    }
+    return token;
+  }
+
+  private async fetchSpreadsheetTabTitles(
+    spreadsheetId: string,
+    accessToken: string,
+  ): Promise<string[]> {
+    const url = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}?fields=sheets.properties.title`;
+    const data = await this.googleGetJson<SheetsMetadataResponse>(url, accessToken);
+    return (data.sheets ?? [])
+      .map((sheet) => sheet.properties?.title)
+      .filter((title): title is string => typeof title === 'string' && title.length > 0);
+  }
+
+  private async fetchSheetValues(
+    spreadsheetId: string,
+    tabTitle: string,
+    accessToken: string,
+  ): Promise<string[][]> {
+    const range = `'${tabTitle.replace(/'/g, "''")}'!A1:Z2000`;
+    const url = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${encodeURIComponent(range)}?majorDimension=ROWS`;
+    const data = await this.googleGetJson<SheetsValuesResponse>(url, accessToken);
+    return data.values ?? [];
+  }
+
+  private async fetchDrivePillar(
+    pillar: DrivePillar,
+    rootFolderId: string,
+    accessToken: string,
+  ): Promise<ParsedDriveSkillNode[]> {
+    const nodes: ParsedDriveSkillNode[] = [];
+    await this.walkDriveFolder(pillar, rootFolderId, [], accessToken, nodes);
+    return nodes;
+  }
+
+  private async walkDriveFolder(
+    pillar: DrivePillar,
+    folderId: string,
+    categorySegments: readonly string[],
+    accessToken: string,
+    accumulator: ParsedDriveSkillNode[],
+  ): Promise<void> {
+    const entries = await this.listFolderChildren(folderId, accessToken);
+    let sortIndex = 0;
+
+    for (const entry of entries) {
+      if (entry.name.startsWith('_')) {
+        continue;
+      }
+
+      if (entry.mimeType === GOOGLE_FOLDER_MIME) {
+        await this.walkDriveFolder(
+          pillar,
+          entry.id,
+          [...categorySegments, entry.name],
+          accessToken,
+          accumulator,
+        );
+        continue;
+      }
+
+      const contentMd = await this.readDriveFileContent(entry, accessToken);
+      if (contentMd === null) {
+        continue;
+      }
+
+      const category = categorySegments.length > 0 ? categorySegments.join('/') : 'General';
+      const cleanTitle = entry.name.replace(/\.(md|txt)$/i, '').trim();
+      const byColor = this.extractByColor(contentMd, entry.description);
+
+      sortIndex += 1;
+      accumulator.push({
+        pillar,
+        category,
+        title: cleanTitle,
+        sourcePath: `${pillar}/${category}/${entry.name}`,
+        contentMd,
+        byColor,
+        sortOrder: sortIndex,
+      });
+    }
+  }
+
+  private async listFolderChildren(
+    folderId: string,
+    accessToken: string,
+  ): Promise<DriveFileEntry[]> {
+    const allFiles: DriveFileEntry[] = [];
+    let pageToken: string | undefined;
+
+    do {
+      const q = `'${folderId.replace(/'/g, "\\'")}' in parents and trashed = false`;
+      const params = new URLSearchParams({
+        q,
+        fields: 'nextPageToken,files(id,name,mimeType,description)',
+        pageSize: '200',
+        supportsAllDrives: 'true',
+        includeItemsFromAllDrives: 'true',
+      });
+      if (pageToken) {
+        params.set('pageToken', pageToken);
+      }
+
+      const url = `https://www.googleapis.com/drive/v3/files?${params.toString()}`;
+      const res = await this.googleGetJson<DriveListResponse>(url, accessToken);
+      if (res.files) {
+        allFiles.push(...res.files);
+      }
+      pageToken = res.nextPageToken;
+    } while (pageToken);
+
+    return allFiles;
+  }
+
+  private async readDriveFileContent(
+    entry: DriveFileEntry,
+    accessToken: string,
+  ): Promise<string | null> {
+    if (entry.mimeType === GOOGLE_DOC_MIME) {
+      const mdUrl = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(entry.id)}/export?mimeType=${encodeURIComponent('text/markdown')}`;
+      const mdResponse = await fetch(mdUrl, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      if (mdResponse.ok) {
+        return mdResponse.text();
+      }
+
+      const txtUrl = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(entry.id)}/export?mimeType=${encodeURIComponent('text/plain')}`;
+      return this.googleGetText(txtUrl, accessToken);
+    }
+
+    const isPlainOrMarkdown =
+      entry.mimeType === 'text/markdown' ||
+      entry.mimeType === 'text/plain' ||
+      /\.(md|txt)$/i.test(entry.name);
+    if (!isPlainOrMarkdown) {
+      this.logger.debug(`Skipping unsupported Drive file "${entry.name}" (${entry.mimeType})`);
+      return null;
+    }
+
+    const mediaUrl = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(entry.id)}?alt=media&supportsAllDrives=true`;
+    return this.googleGetText(mediaUrl, accessToken);
+  }
+
+  private extractByColor(contentMd: string, description?: string): string | null {
+    const frontmatterMatch = /^---\s*\r?\n([\s\S]*?)\r?\n---/.exec(contentMd);
+    if (frontmatterMatch?.[1]) {
+      const colorLine = /^by_?color\s*:\s*['"]?([^\r\n'"]+)['"]?/im.exec(frontmatterMatch[1]);
+      if (colorLine?.[1]) {
+        return colorLine[1].trim();
+      }
+    }
+    if (description) {
+      const descMatch = /by_?color\s*[:=]\s*([^\s,;]+)/i.exec(description);
+      if (descMatch?.[1]) {
+        return descMatch[1].trim();
+      }
+    }
+    return null;
+  }
+
+  private async googleGetJson<T>(url: string, accessToken: string): Promise<T> {
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!response.ok) {
+      throw new InternalServerErrorException(
+        `Google Workspace readonly GET failed with status ${response.status}`,
+      );
+    }
+    return (await response.json()) as T;
+  }
+
+  private async googleGetText(url: string, accessToken: string): Promise<string> {
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!response.ok) {
+      throw new InternalServerErrorException(
+        `Google Drive readonly export/download failed with status ${response.status}`,
+      );
+    }
+    return response.text();
+  }
+}

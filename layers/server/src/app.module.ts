@@ -7,6 +7,7 @@ import { LoggerModule } from 'nestjs-pino';
 import { AuthModule } from './auth/auth.module.js';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from './auth/guards/roles.guard.js';
+import { CmsModule } from './cms/cms.module.js';
 import { type EnvConfig, validateEnv } from './config/env.validation.js';
 import { ExampleModule } from './modules/example/example.module.js';
 import { HealthModule } from './modules/health/health.module.js';
@@ -63,6 +64,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     RedisModule,
     QueueModule,
     AuthModule,
+    CmsModule,
     HealthModule,
     ExampleModule,
   ],
