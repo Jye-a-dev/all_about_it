@@ -4,12 +4,14 @@ import type { EnvConfig } from '../config/env.validation.js';
 import { RedisService } from './redis.service.js';
 
 const mockRedisInstance = {
+  status: 'ready' as string,
   get: vi.fn(),
   set: vi.fn(),
   del: vi.fn(),
   eval: vi.fn(),
   ping: vi.fn(),
   quit: vi.fn(),
+  disconnect: vi.fn(),
   on: vi.fn(),
 };
 
@@ -20,15 +22,24 @@ vi.mock('ioredis', () => {
   return { Redis };
 });
 
-function createConfigService(redisUrl?: string): ConfigService<EnvConfig, true> {
+function createConfigService(
+  redisUrl?: string,
+  nodeEnv: 'development' | 'production' | 'test' = 'development',
+): ConfigService<EnvConfig, true> {
   return {
-    get: vi.fn((key: string) => (key === 'REDIS_URL' ? redisUrl : undefined)),
+    get: vi.fn((key: string) => {
+      if (key === 'REDIS_URL') return redisUrl;
+      if (key === 'NODE_ENV') return nodeEnv;
+      return undefined;
+    }),
   } as unknown as ConfigService<EnvConfig, true>;
 }
 
 describe('RedisService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.useRealTimers();
+    mockRedisInstance.status = 'ready';
   });
 
   it('fails fast when REDIS_URL is missing or invalid', () => {
@@ -72,5 +83,54 @@ describe('RedisService', () => {
     const res = await service.ping();
     expect(res.ok).toBe(true);
     expect(res.latencyMs).toBeGreaterThanOrEqual(0);
+  });
+
+  it('uses in-memory fallback with TTL when Redis is offline in development', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-04T00:00:00.000Z'));
+    mockRedisInstance.status = 'reconnecting';
+
+    const service = new RedisService(
+      createConfigService('redis://localhost:6379/0', 'development'),
+    );
+
+    await service.setJson('oauth:state:123', { redirect: '/dashboard' }, 5);
+    expect(mockRedisInstance.set).not.toHaveBeenCalled();
+
+    const cached = await service.getJson<{ redirect: string }>('oauth:state:123');
+    expect(cached).toEqual({ redirect: '/dashboard' });
+
+    const count1 = await service.incrWithExpire('quota:user-1:2026-12-04', 10);
+    const count2 = await service.incrWithExpire('quota:user-1:2026-12-04', 10);
+    expect(count1).toBe(1);
+    expect(count2).toBe(2);
+    expect(mockRedisInstance.eval).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(6000);
+    expect(await service.getJson('oauth:state:123')).toBeNull();
+    expect(await service.incrWithExpire('quota:user-1:2026-12-04', 10)).toBe(3);
+
+    vi.advanceTimersByTime(5000);
+    expect(await service.incrWithExpire('quota:user-1:2026-12-04', 10)).toBe(1);
+
+    const deleted = await service.del('quota:user-1:2026-12-04', 'missing-key');
+    expect(deleted).toBe(1);
+
+    const health = await service.ping();
+    expect(health.ok).toBe(false);
+    expect(mockRedisInstance.ping).not.toHaveBeenCalled();
+  });
+
+  it('does not use in-memory fallback when NODE_ENV is production', async () => {
+    mockRedisInstance.status = 'reconnecting';
+    mockRedisInstance.get.mockRejectedValue(new Error('Connection is closed'));
+
+    const service = new RedisService(
+      createConfigService('redis://localhost:6379/0', 'production'),
+    );
+
+    await expect(service.getJson('oauth:state:123')).rejects.toThrow('Connection is closed');
+    const health = await service.ping();
+    expect(health.ok).toBe(false);
   });
 });

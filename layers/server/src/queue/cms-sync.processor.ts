@@ -1,4 +1,4 @@
-import { Processor, WorkerHost } from '@nestjs/bullmq';
+import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import type { Job } from 'bullmq';
 import {
@@ -11,6 +11,25 @@ import {
 @Processor(CMS_SYNC_QUEUE)
 export class CmsSyncProcessor extends WorkerHost {
   private readonly logger = new Logger(CmsSyncProcessor.name);
+  private hasLoggedWorkerError = false;
+
+  @OnWorkerEvent('error')
+  onWorkerError(error: Error): void {
+    if (this.hasLoggedWorkerError) {
+      return;
+    }
+    this.hasLoggedWorkerError = true;
+    const reason = error.message || error.name || 'connection error';
+    this.logger.warn(`BullMQ worker "${CMS_SYNC_QUEUE}" unavailable (${reason}).`);
+  }
+
+  @OnWorkerEvent('ready')
+  onWorkerReady(): void {
+    if (this.hasLoggedWorkerError) {
+      this.logger.log(`BullMQ worker "${CMS_SYNC_QUEUE}" connected`);
+    }
+    this.hasLoggedWorkerError = false;
+  }
 
   process(
     job: Job<CmsSyncJobData, CmsSyncJobResult, CmsSyncJobName>,

@@ -11,10 +11,18 @@ end
 return current
 `;
 
+interface MemoryCacheEntry {
+  value: string;
+  expiresAt: number | null;
+}
+
 @Injectable()
 export class RedisService implements OnModuleDestroy {
   private readonly logger = new Logger(RedisService.name);
   private readonly client: Redis;
+  private readonly isProduction: boolean;
+  private readonly memoryFallback = new Map<string, MemoryCacheEntry>();
+  private hasLoggedDisconnect = false;
 
   constructor(private readonly configService: ConfigService<EnvConfig, true>) {
     const redisUrl = this.configService.get('REDIS_URL', { infer: true });
@@ -27,15 +35,40 @@ export class RedisService implements OnModuleDestroy {
       throw new Error('REDIS_URL must use redis:// or rediss:// protocol');
     }
 
+    const nodeEnv =
+      this.configService.get('NODE_ENV', { infer: true }) ??
+      process.env.NODE_ENV ??
+      'development';
+    this.isProduction = nodeEnv === 'production';
+
     this.client = new Redis(redisUrl, {
       maxRetriesPerRequest: null,
       enableReadyCheck: true,
+      retryStrategy: (times: number) => Math.min(times * 1000, 15000),
       ...(parsed.protocol === 'rediss:' ? { tls: { rejectUnauthorized: true } } : {}),
     });
 
     this.client.on('error', (error: Error) => {
-      this.logger.error(`Redis connection error: ${error.message}`);
+      if (this.hasLoggedDisconnect) {
+        return;
+      }
+      this.hasLoggedDisconnect = true;
+      const reason = error.message || error.name || 'connection error';
+      this.logger.warn(
+        `Redis unavailable (${reason}).${this.isProduction ? '' : ' Using in-memory dev fallback until ready.'}`,
+      );
     });
+
+    this.client.on('ready', () => {
+      if (this.hasLoggedDisconnect) {
+        this.logger.log('Redis connection established');
+      }
+      this.hasLoggedDisconnect = false;
+    });
+  }
+
+  private shouldUseFallback(): boolean {
+    return !this.isProduction && this.client.status !== 'ready';
   }
 
   getClient(): Redis {
@@ -43,6 +76,18 @@ export class RedisService implements OnModuleDestroy {
   }
 
   async getJson<T>(key: string): Promise<T | null> {
+    if (this.shouldUseFallback()) {
+      const entry = this.memoryFallback.get(key);
+      if (!entry) {
+        return null;
+      }
+      if (entry.expiresAt !== null && Date.now() >= entry.expiresAt) {
+        this.memoryFallback.delete(key);
+        return null;
+      }
+      return JSON.parse(entry.value) as T;
+    }
+
     const raw = await this.client.get(key);
     if (raw === null) {
       return null;
@@ -52,6 +97,15 @@ export class RedisService implements OnModuleDestroy {
 
   async setJson<T>(key: string, value: T, ttlSeconds?: number): Promise<void> {
     const payload = JSON.stringify(value);
+    if (this.shouldUseFallback()) {
+      const expiresAt =
+        ttlSeconds !== undefined && ttlSeconds > 0
+          ? Date.now() + Math.floor(ttlSeconds) * 1000
+          : null;
+      this.memoryFallback.set(key, { value: payload, expiresAt });
+      return;
+    }
+
     if (ttlSeconds !== undefined && ttlSeconds > 0) {
       await this.client.set(key, payload, 'EX', Math.floor(ttlSeconds));
       return;
@@ -63,17 +117,47 @@ export class RedisService implements OnModuleDestroy {
     if (keys.length === 0) {
       return 0;
     }
+    if (this.shouldUseFallback()) {
+      let deleted = 0;
+      for (const key of keys) {
+        if (this.memoryFallback.delete(key)) {
+          deleted += 1;
+        }
+      }
+      return deleted;
+    }
+
     return this.client.del(...keys);
   }
 
   async incrWithExpire(key: string, ttlSeconds: number): Promise<number> {
     const ttl = Math.max(1, Math.floor(ttlSeconds));
+    if (this.shouldUseFallback()) {
+      const now = Date.now();
+      const existing = this.memoryFallback.get(key);
+      if (!existing || (existing.expiresAt !== null && now >= existing.expiresAt)) {
+        this.memoryFallback.set(key, { value: '1', expiresAt: now + ttl * 1000 });
+        return 1;
+      }
+      const parsed = Number.parseInt(existing.value, 10);
+      const next = Number.isNaN(parsed) ? 1 : parsed + 1;
+      this.memoryFallback.set(key, { value: String(next), expiresAt: existing.expiresAt });
+      return next;
+    }
+
     const result = await this.client.eval(INCR_WITH_EXPIRE_LUA, 1, key, ttl);
     return Number(result);
   }
 
   async ping(): Promise<{ ok: boolean; latencyMs: number }> {
     const start = performance.now();
+    if (this.client.status !== 'ready') {
+      return {
+        ok: false,
+        latencyMs: Math.round((performance.now() - start) * 100) / 100,
+      };
+    }
+
     try {
       const response = await this.client.ping();
       return {
@@ -89,6 +173,10 @@ export class RedisService implements OnModuleDestroy {
   }
 
   async onModuleDestroy(): Promise<void> {
-    await this.client.quit();
+    if (this.client.status === 'ready') {
+      await this.client.quit();
+      return;
+    }
+    this.client.disconnect();
   }
 }
