@@ -20,11 +20,14 @@ async function bootstrap(): Promise<void> {
   const appUrl = configService.get('APP_URL', { infer: true });
   const apiPrefix = configService.get('API_PREFIX', { infer: true });
   const swaggerPath = configService.get('SWAGGER_PATH', { infer: true });
-  const corsOrigin = configService.get('CORS_ORIGIN', { infer: true });
+  const corsAllowedOrigins = configService.get('CORS_ALLOWED_ORIGINS', { infer: true });
 
   app.use(helmet());
   app.enableCors({
-    origin: corsOrigin === '*' ? true : corsOrigin.split(',').map((origin) => origin.trim()),
+    origin: corsAllowedOrigins
+      .split(',')
+      .map((origin) => origin.trim())
+      .filter((origin) => origin.length > 0),
     credentials: true,
   });
 

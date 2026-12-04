@@ -1,0 +1,61 @@
+import { describe, expect, it } from 'vitest';
+import { validateEnv } from './env.validation.js';
+
+const baseValidEnv = {
+  NODE_ENV: 'development',
+  PORT: '3000',
+  SERVER_PORT: '3000',
+  APP_URL: 'http://localhost:3000',
+  API_PREFIX: 'api',
+  SWAGGER_PATH: 'docs',
+  CORS_ALLOWED_ORIGINS: 'https://localhost,http://localhost:5000',
+  LOG_LEVEL: 'debug',
+  DATABASE_URL: 'postgresql://user:secret@localhost:5432/allaboutit',
+  DIRECT_URL: 'postgresql://user:secret@localhost:5432/allaboutit',
+  REDIS_URL: 'redis://localhost:6379/0',
+};
+
+describe('validateEnv', () => {
+  it('accepts valid development configuration without production-only secrets', () => {
+    const parsed = validateEnv(baseValidEnv);
+    expect(parsed.PORT).toBe(3000);
+    expect(parsed.SERVER_PORT).toBe(3000);
+    expect(parsed.NODE_ENV).toBe('development');
+  });
+
+  it('rejects reserved v_0.1.0+ ports (7000, 8000, 9000)', () => {
+    expect(() => validateEnv({ ...baseValidEnv, PORT: '7000' })).toThrow(/PORT/);
+    expect(() => validateEnv({ ...baseValidEnv, SERVER_PORT: '8000' })).toThrow(/SERVER_PORT/);
+    expect(() => validateEnv({ ...baseValidEnv, PORT: '9000' })).toThrow(/PORT/);
+  });
+
+  it('rejects wildcard CORS_ALLOWED_ORIGINS when credentials are enabled', () => {
+    expect(() => validateEnv({ ...baseValidEnv, CORS_ALLOWED_ORIGINS: '*' })).toThrow(
+      /CORS_ALLOWED_ORIGINS/,
+    );
+  });
+
+  it('requires non-placeholder Auth and CMS secrets in production without leaking values', () => {
+    const secretMarker = 'super_secret_should_not_appear_in_error';
+    expect(() =>
+      validateEnv({
+        ...baseValidEnv,
+        NODE_ENV: 'production',
+        DATABASE_URL: `postgresql://user:${secretMarker}@localhost:5432/allaboutit`,
+        JWT_SECRET: 'change_me_min_32_chars_jwt_secret',
+      }),
+    ).toThrow(/JWT_SECRET/);
+
+    try {
+      validateEnv({
+        ...baseValidEnv,
+        NODE_ENV: 'production',
+        REDIS_URL: `redis://:${secretMarker}@localhost:6379/0`,
+        JWT_SECRET: '',
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      expect(message).not.toContain(secretMarker);
+    }
+  });
+});

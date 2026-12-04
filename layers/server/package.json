@@ -7,6 +7,10 @@
   "license": "UNLICENSED",
   "type": "module",
   "scripts": {
+    "env:check": "node ../../infra/scripts/check-env.mjs --layer=server",
+    "prestart": "npm run env:check",
+    "prestart:dev": "npm run env:check",
+    "prebuild": "npm run env:check",
     "dev": "nest start --watch",
     "build": "nest build",
     "deploy": "nest deploy",

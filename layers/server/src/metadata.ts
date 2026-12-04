@@ -1,4 +1,4 @@
- 
+/* eslint-disable */
 export default async () => {
     const t = {
         ["./modules/example/entities/example.entity.js"]: await import("./modules/example/entities/example.entity.js"),

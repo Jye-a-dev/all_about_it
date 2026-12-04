@@ -2,10 +2,14 @@
 .env
 .env.*
 !.env.example
+layers/**/.env
+layers/**/.env.*
+!layers/**/.env.example
 *.pem
 *.key
 *.crt
 *service-account*.json
+*credentials*.json
 
 # Dependencies & Build outputs
 node_modules/
