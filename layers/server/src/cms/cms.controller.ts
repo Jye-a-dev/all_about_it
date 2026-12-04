@@ -56,15 +56,22 @@ export class CmsController {
     @Body() dto: TriggerSyncDto,
     @Res({ passthrough: true }) res: Response,
   ): Promise<SyncExecutionResult | AsyncSyncResult> {
+    const overrides = {
+      frameworkSheetId: dto.frameworkSheetId,
+      knowledgeFolderId: dto.knowledgeFolderId,
+      progLangFolderId: dto.progLangFolderId,
+    };
+
     if (dto.async) {
       res.status(HttpStatus.ACCEPTED);
-      return this.cmsSyncService.enqueueAsyncSync(user.id);
+      return this.cmsSyncService.enqueueAsyncSync(user.id, overrides);
     }
 
     res.status(HttpStatus.OK);
     return this.cmsSyncService.syncAll({
       triggeredById: user.id,
       dryRun: dto.dryRun,
+      ...overrides,
     });
   }
 

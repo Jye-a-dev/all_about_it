@@ -70,7 +70,22 @@ export class CmsSyncProcessor extends WorkerHost {
           job.data?.triggeredBy && job.data.triggeredBy !== 'cron'
             ? job.data.triggeredBy
             : undefined;
-        const result = await this.cmsSyncService.syncAll({ triggeredById });
+        const jobPayload = job.data?.payload ?? {};
+        const result = await this.cmsSyncService.syncAll({
+          triggeredById,
+          frameworkSheetId:
+            typeof jobPayload.frameworkSheetId === 'string'
+              ? jobPayload.frameworkSheetId
+              : undefined,
+          knowledgeFolderId:
+            typeof jobPayload.knowledgeFolderId === 'string'
+              ? jobPayload.knowledgeFolderId
+              : undefined,
+          progLangFolderId:
+            typeof jobPayload.progLangFolderId === 'string'
+              ? jobPayload.progLangFolderId
+              : undefined,
+        });
         return {
           ok: true,
           jobName: job.name,

@@ -51,14 +51,15 @@ describe('CmsController RBAC & CmsSyncService Rollback', () => {
     const jwtGuard = new JwtAuthGuard(reflector, jwtService, configService, redisService);
     const rolesGuard = new RolesGuard(reflector);
 
+    const syncAllSpy = vi.fn().mockResolvedValue({
+      versionHash: 'abc123',
+      snapshotId: 'snap-1',
+      recordsProcessed: 5,
+      durationMs: 12,
+      dryRun: false,
+    });
     const mockSyncService = {
-      syncAll: vi.fn().mockResolvedValue({
-        versionHash: 'abc123',
-        snapshotId: 'snap-1',
-        recordsProcessed: 5,
-        durationMs: 12,
-        dryRun: false,
-      }),
+      syncAll: syncAllSpy,
       enqueueAsyncSync: vi.fn().mockResolvedValue({
         queued: true,
         jobId: 'job-99',
@@ -117,9 +118,19 @@ describe('CmsController RBAC & CmsSyncService Rollback', () => {
     const res = { status: statusSpy } as unknown as Response;
     const adminUser = adminReq.user as AuthenticatedUser;
 
-    const syncRes = await controller.triggerSync(adminUser, {}, res);
+    const syncRes = await controller.triggerSync(
+      adminUser,
+      { frameworkSheetId: 'override-sheet-1' },
+      res,
+    );
     expect(statusSpy).toHaveBeenCalledWith(200);
     expect(syncRes).toMatchObject({ snapshotId: 'snap-1', dryRun: false });
+    expect(syncAllSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        triggeredById: 'u-admin',
+        frameworkSheetId: 'override-sheet-1',
+      }),
+    );
 
     const asyncRes = await controller.triggerSync(adminUser, { async: true }, res);
     expect(statusSpy).toHaveBeenCalledWith(202);

@@ -46,9 +46,7 @@
         ],
         "T-006_T-007_cms_sync": [
           "GOOGLE_SERVICE_ACCOUNT_JSON_BASE64",
-          "GOOGLE_SHEETS_FRAMEWORK_ID",
-          "GOOGLE_DRIVE_KNOWLEDGE_FOLDER_ID",
-          "GOOGLE_DRIVE_PROGLANG_FOLDER_ID"
+          "GOOGLE_DRIVE_ROOT_FOLDER_ID"
         ],
         "T-008_ai_copilot": ["AI_SERVICE_URL", "LLM_API_KEY", "AI_DAILY_QUOTA_MEMBER"],
         "v_0.1.0_reserved": ["DESKTOP_PORT", "MOBILE_PORT", "BLOCKCHAIN_PORT"]
@@ -79,9 +77,7 @@
         ],
         "T-006_T-007_cms_sync": [
           "GOOGLE_SERVICE_ACCOUNT_JSON_BASE64",
-          "GOOGLE_SHEETS_FRAMEWORK_ID",
-          "GOOGLE_DRIVE_KNOWLEDGE_FOLDER_ID",
-          "GOOGLE_DRIVE_PROGLANG_FOLDER_ID"
+          "GOOGLE_DRIVE_ROOT_FOLDER_ID"
         ],
         "T-008_ai_copilot": ["AI_SERVICE_URL", "AI_DAILY_QUOTA_MEMBER"]
       }

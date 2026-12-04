@@ -1,5 +1,11 @@
 export type DrivePillar = 'Knowledge' | 'Programming_Language';
 
+export interface CmsSourceOverrides {
+  frameworkSheetId?: string;
+  knowledgeFolderId?: string;
+  progLangFolderId?: string;
+}
+
 export interface ParsedTechStackRow {
   sheetTab: string;
   rowNumber: number;

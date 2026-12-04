@@ -64,9 +64,7 @@ const productionRequiredKeys = [
   'GITHUB_CLIENT_SECRET',
   'TOKEN_ENCRYPTION_KEY',
   'GOOGLE_SERVICE_ACCOUNT_JSON_BASE64',
-  'GOOGLE_SHEETS_FRAMEWORK_ID',
-  'GOOGLE_DRIVE_KNOWLEDGE_FOLDER_ID',
-  'GOOGLE_DRIVE_PROGLANG_FOLDER_ID',
+  'GOOGLE_DRIVE_ROOT_FOLDER_ID',
 ] as const;
 
 export const envSchema = z
@@ -127,9 +125,7 @@ export const envSchema = z
     GITHUB_CLIENT_SECRET: z.string().optional().default(''),
     TOKEN_ENCRYPTION_KEY: z.string().optional().default(''),
     GOOGLE_SERVICE_ACCOUNT_JSON_BASE64: z.string().optional().default(''),
-    GOOGLE_SHEETS_FRAMEWORK_ID: z.string().optional().default(''),
-    GOOGLE_DRIVE_KNOWLEDGE_FOLDER_ID: z.string().optional().default(''),
-    GOOGLE_DRIVE_PROGLANG_FOLDER_ID: z.string().optional().default(''),
+    GOOGLE_DRIVE_ROOT_FOLDER_ID: z.string().optional().default(''),
     CMS_SYNC_CRON: z
       .string()
       .trim()

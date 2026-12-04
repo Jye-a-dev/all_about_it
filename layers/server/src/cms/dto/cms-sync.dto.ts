@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsOptional } from 'class-validator';
+import { IsBoolean, IsOptional, IsString, MaxLength } from 'class-validator';
 
 export class TriggerSyncDto {
   @ApiPropertyOptional({
@@ -17,6 +17,30 @@ export class TriggerSyncDto {
   @IsOptional()
   @IsBoolean()
   async?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'Override Google Sheets Framework ID for this sync run (Request Body -> .env -> Auto-Discovery)',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(256)
+  frameworkSheetId?: string;
+
+  @ApiPropertyOptional({
+    description: 'Override Google Drive Knowledge folder ID for this sync run',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(256)
+  knowledgeFolderId?: string;
+
+  @ApiPropertyOptional({
+    description: 'Override Google Drive Programming_Language folder ID for this sync run',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(256)
+  progLangFolderId?: string;
 }
 
 export class SyncExecutionResponseDto {

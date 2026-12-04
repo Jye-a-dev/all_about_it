@@ -10,10 +10,10 @@ import { CMS_SYNC_QUEUE, type CmsSyncJobData } from '../queue/queue.constants.js
 import { REDIS_CACHE_KEYS } from '../redis/redis.constants.js';
 import { RedisService } from '../redis/redis.service.js';
 import { CmsValidationException, CmsValidatorService } from './cms-validator.service.js';
-import type { ValidatedRegistryPayload } from './cms.types.js';
+import type { CmsSourceOverrides, ValidatedRegistryPayload } from './cms.types.js';
 import { GoogleWorkspaceConnector } from './google-workspace.connector.js';
 
-export interface SyncExecutionOptions {
+export interface SyncExecutionOptions extends CmsSourceOverrides {
   triggeredById?: string;
   dryRun?: boolean;
 }
@@ -71,10 +71,18 @@ export class CmsSyncService implements OnModuleInit {
     }
   }
 
-  async enqueueAsyncSync(triggeredById?: string): Promise<AsyncSyncResult> {
+  async enqueueAsyncSync(
+    triggeredById?: string,
+    overrides: CmsSourceOverrides = {},
+  ): Promise<AsyncSyncResult> {
     const job = await this.cmsSyncQueue.add('sync-sheets', {
       triggeredBy: triggeredById,
       timestamp: new Date().toISOString(),
+      payload: {
+        ...(overrides.frameworkSheetId ? { frameworkSheetId: overrides.frameworkSheetId } : {}),
+        ...(overrides.knowledgeFolderId ? { knowledgeFolderId: overrides.knowledgeFolderId } : {}),
+        ...(overrides.progLangFolderId ? { progLangFolderId: overrides.progLangFolderId } : {}),
+      },
     });
     return {
       queued: true,
@@ -87,7 +95,11 @@ export class CmsSyncService implements OnModuleInit {
     const startedAt = performance.now();
     const dryRun = Boolean(options.dryRun);
 
-    const extraction = await this.connector.fetchAll();
+    const extraction = await this.connector.fetchAll({
+      frameworkSheetId: options.frameworkSheetId,
+      knowledgeFolderId: options.knowledgeFolderId,
+      progLangFolderId: options.progLangFolderId,
+    });
 
     let payload: ValidatedRegistryPayload;
     try {

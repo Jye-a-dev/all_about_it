@@ -11,6 +11,7 @@ import {
   TUTORIAL_TAB,
 } from './cms.constants.js';
 import type {
+  CmsSourceOverrides,
   DrivePillar,
   ParsedCombinationRow,
   ParsedDriveSkillNode,
@@ -58,6 +59,7 @@ interface DriveListResponse {
 
 const GOOGLE_DOC_MIME = 'application/vnd.google-apps.document';
 const GOOGLE_FOLDER_MIME = 'application/vnd.google-apps.folder';
+const GOOGLE_SPREADSHEET_MIME = 'application/vnd.google-apps.spreadsheet';
 
 @Injectable()
 export class GoogleWorkspaceConnector {
@@ -65,22 +67,12 @@ export class GoogleWorkspaceConnector {
 
   constructor(private readonly configService: ConfigService<EnvConfig, true>) {}
 
-  async fetchAll(): Promise<RawCmsExtraction> {
-    const spreadsheetId = this.configService.get('GOOGLE_SHEETS_FRAMEWORK_ID', { infer: true });
-    const knowledgeFolderId = this.configService.get('GOOGLE_DRIVE_KNOWLEDGE_FOLDER_ID', {
-      infer: true,
-    });
-    const progLangFolderId = this.configService.get('GOOGLE_DRIVE_PROGLANG_FOLDER_ID', {
-      infer: true,
-    });
-
-    if (!spreadsheetId || !knowledgeFolderId || !progLangFolderId) {
-      throw new InternalServerErrorException(
-        'Missing Google Workspace CMS configuration (spreadsheet or Drive folder IDs)',
-      );
-    }
-
+  async fetchAll(overrides: CmsSourceOverrides = {}): Promise<RawCmsExtraction> {
     const accessToken = await this.getReadonlyAccessToken();
+    const { spreadsheetId, knowledgeFolderId, progLangFolderId } = await this.resolveSourceIds(
+      accessToken,
+      overrides,
+    );
     const availableTabs = await this.fetchSpreadsheetTabTitles(spreadsheetId, accessToken);
     const activeTabSet = new Set(availableTabs.filter((title) => !title.startsWith('_')));
 
@@ -144,6 +136,123 @@ export class GoogleWorkspaceConnector {
         fetchedAt: new Date().toISOString(),
       },
     };
+  }
+
+  async resolveSourceIds(
+    accessToken: string,
+    overrides: CmsSourceOverrides = {},
+  ): Promise<{
+    spreadsheetId: string;
+    knowledgeFolderId: string;
+    progLangFolderId: string;
+  }> {
+    const explicitSheetId = overrides.frameworkSheetId?.trim() || undefined;
+    const explicitKnowledgeId = overrides.knowledgeFolderId?.trim() || undefined;
+    const explicitProgLangId = overrides.progLangFolderId?.trim() || undefined;
+
+    if (explicitSheetId && explicitKnowledgeId && explicitProgLangId) {
+      return {
+        spreadsheetId: explicitSheetId,
+        knowledgeFolderId: explicitKnowledgeId,
+        progLangFolderId: explicitProgLangId,
+      };
+    }
+
+    const rootFolderId =
+      this.configService.get('GOOGLE_DRIVE_ROOT_FOLDER_ID', { infer: true })?.trim() || undefined;
+    if (!rootFolderId) {
+      throw new InternalServerErrorException(
+        'GOOGLE_DRIVE_ROOT_FOLDER_ID is not configured. Set GOOGLE_DRIVE_ROOT_FOLDER_ID and share the folder with the Service Account.',
+      );
+    }
+
+    const rootChildren = await this.listFolderChildren(rootFolderId, accessToken);
+
+    const knowledgeFolderId =
+      explicitKnowledgeId ??
+      this.assertUniqueDiscoveryMatch(
+        rootChildren.filter(
+          (entry) => entry.name === 'Knowledge' && entry.mimeType === GOOGLE_FOLDER_MIME,
+        ),
+        'Knowledge',
+        GOOGLE_FOLDER_MIME,
+        rootFolderId,
+      );
+
+    const progLangFolderId =
+      explicitProgLangId ??
+      this.assertUniqueDiscoveryMatch(
+        rootChildren.filter(
+          (entry) =>
+            entry.name === 'Programming_Language' && entry.mimeType === GOOGLE_FOLDER_MIME,
+        ),
+        'Programming_Language',
+        GOOGLE_FOLDER_MIME,
+        rootFolderId,
+      );
+
+    const spreadsheetId =
+      explicitSheetId ??
+      (await this.discoverFrameworkSpreadsheet(rootFolderId, rootChildren, accessToken));
+
+    return { spreadsheetId, knowledgeFolderId, progLangFolderId };
+  }
+
+  private async discoverFrameworkSpreadsheet(
+    rootFolderId: string,
+    rootChildren: readonly DriveFileEntry[],
+    accessToken: string,
+  ): Promise<string> {
+    const matches: DriveFileEntry[] = rootChildren.filter(
+      (entry) => entry.name === 'Framework' && entry.mimeType === GOOGLE_SPREADSHEET_MIME,
+    );
+
+    const level1Subfolders = rootChildren.filter(
+      (entry) => entry.mimeType === GOOGLE_FOLDER_MIME && !entry.name.startsWith('_'),
+    );
+
+    const subfolderChildrenList = await Promise.all(
+      level1Subfolders.map((folder) => this.listFolderChildren(folder.id, accessToken)),
+    );
+
+    for (const children of subfolderChildrenList) {
+      for (const entry of children) {
+        if (entry.name === 'Framework' && entry.mimeType === GOOGLE_SPREADSHEET_MIME) {
+          matches.push(entry);
+        }
+      }
+    }
+
+    return this.assertUniqueDiscoveryMatch(
+      matches,
+      'Framework',
+      GOOGLE_SPREADSHEET_MIME,
+      rootFolderId,
+    );
+  }
+
+  private assertUniqueDiscoveryMatch(
+    matches: readonly DriveFileEntry[],
+    name: string,
+    mimeType: string,
+    rootFolderId: string,
+  ): string {
+    const kind = mimeType === GOOGLE_SPREADSHEET_MIME ? 'spreadsheet' : 'folder';
+    if (matches.length === 0) {
+      throw new InternalServerErrorException(
+        `Auto-discovery failed: no ${kind} named "${name}" found under root folder "${rootFolderId}". Ensure it exists and the root folder is shared (Viewer) with the Service Account.`,
+      );
+    }
+
+    if (matches.length > 1) {
+      throw new InternalServerErrorException(
+        `Auto-discovery failed: found ${matches.length} duplicate ${kind}s named "${name}" under root folder "${rootFolderId}". Remove duplicates before syncing.`,
+      );
+    }
+
+    const discovered = matches[0]!;
+    this.logger.log(`Auto-discovered "${name}" (${mimeType}) -> id=${discovered.id}`);
+    return discovered.id;
   }
 
   private async getReadonlyAccessToken(): Promise<string> {

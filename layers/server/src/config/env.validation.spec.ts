@@ -40,11 +40,22 @@ describe('validateEnv', () => {
       GITHUB_CLIENT_SECRET: 'gh-client-secret',
       TOKEN_ENCRYPTION_KEY: 'b'.repeat(64),
       GOOGLE_SERVICE_ACCOUNT_JSON_BASE64: 'e30=',
-      GOOGLE_SHEETS_FRAMEWORK_ID: 'sheet-id',
-      GOOGLE_DRIVE_KNOWLEDGE_FOLDER_ID: 'knowledge-id',
-      GOOGLE_DRIVE_PROGLANG_FOLDER_ID: 'proglang-id',
+      GOOGLE_DRIVE_ROOT_FOLDER_ID: 'root-folder-id',
     });
     expect(prodParsed.CMS_SYNC_CRON_ENABLED).toBe(true);
+    expect(prodParsed.GOOGLE_DRIVE_ROOT_FOLDER_ID).toBe('root-folder-id');
+
+    expect(() =>
+      validateEnv({
+        ...baseValidEnv,
+        NODE_ENV: 'production',
+        JWT_SECRET: 'a'.repeat(32),
+        GITHUB_CLIENT_ID: 'gh-client-id',
+        GITHUB_CLIENT_SECRET: 'gh-client-secret',
+        TOKEN_ENCRYPTION_KEY: 'b'.repeat(64),
+        GOOGLE_SERVICE_ACCOUNT_JSON_BASE64: 'e30=',
+      }),
+    ).toThrow(/GOOGLE_DRIVE_ROOT_FOLDER_ID/);
   });
 
   it('rejects invalid TOKEN_ENCRYPTION_KEY format', () => {
