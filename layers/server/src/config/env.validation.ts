@@ -1,7 +1,37 @@
+import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 
 const RESERVED_PORTS = [7000, 8000, 9000] as const;
 const PLACEHOLDER_PATTERNS = ['change_me', '[project-ref]', '[password]', 'your_'] as const;
+
+let devJwtSecretFallback: string | null = null;
+let devTokenEncryptionKeyFallback: string | null = null;
+
+function getDevJwtSecretFallback(): string {
+  if (!devJwtSecretFallback) {
+    devJwtSecretFallback = randomBytes(32).toString('hex');
+  }
+  return devJwtSecretFallback;
+}
+
+function getDevTokenEncryptionKeyFallback(): string {
+  if (!devTokenEncryptionKeyFallback) {
+    devTokenEncryptionKeyFallback = randomBytes(32).toString('hex');
+  }
+  return devTokenEncryptionKeyFallback;
+}
+
+export function isValid32ByteKey(value: string): boolean {
+  const trimmed = value.trim();
+  if (/^[0-9a-fA-F]{64}$/.test(trimmed)) {
+    return true;
+  }
+  const base64Regex = /^[A-Za-z0-9+/]{43}=?$|^[A-Za-z0-9+/]{42}==$/;
+  if (base64Regex.test(trimmed)) {
+    return Buffer.from(trimmed, 'base64').length === 32;
+  }
+  return false;
+}
 
 function hasPlaceholderValue(value: string): boolean {
   const normalized = value.trim().toLowerCase();
@@ -112,8 +142,45 @@ export const envSchema = z
     OBSERVE_APP_SECRET: z.string().optional(),
   })
   .superRefine((data, ctx) => {
+    if (data.NODE_ENV === 'development') {
+      if (
+        !data.JWT_SECRET ||
+        data.JWT_SECRET.trim().length === 0 ||
+        hasPlaceholderValue(data.JWT_SECRET)
+      ) {
+        data.JWT_SECRET = getDevJwtSecretFallback();
+      }
+      if (
+        !data.TOKEN_ENCRYPTION_KEY ||
+        data.TOKEN_ENCRYPTION_KEY.trim().length === 0 ||
+        hasPlaceholderValue(data.TOKEN_ENCRYPTION_KEY)
+      ) {
+        data.TOKEN_ENCRYPTION_KEY = getDevTokenEncryptionKeyFallback();
+      }
+    }
+
+    if (
+      data.TOKEN_ENCRYPTION_KEY &&
+      data.TOKEN_ENCRYPTION_KEY.trim().length > 0 &&
+      !isValid32ByteKey(data.TOKEN_ENCRYPTION_KEY)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['TOKEN_ENCRYPTION_KEY'],
+        message: 'TOKEN_ENCRYPTION_KEY must be a valid 32-byte hex (64 chars) or base64 key',
+      });
+    }
+
     if (data.NODE_ENV !== 'production') {
       return;
+    }
+
+    if (data.JWT_SECRET.trim().length < 32) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['JWT_SECRET'],
+        message: 'JWT_SECRET must be at least 32 characters in production',
+      });
     }
 
     for (const key of productionRequiredKeys) {

@@ -16,11 +16,19 @@ const baseValidEnv = {
 };
 
 describe('validateEnv', () => {
-  it('accepts valid development configuration without production-only secrets', () => {
+  it('accepts valid development configuration without production-only secrets and populates dev fallbacks', () => {
     const parsed = validateEnv(baseValidEnv);
     expect(parsed.PORT).toBe(3000);
     expect(parsed.SERVER_PORT).toBe(3000);
     expect(parsed.NODE_ENV).toBe('development');
+    expect(parsed.JWT_SECRET.length).toBeGreaterThanOrEqual(32);
+    expect(parsed.TOKEN_ENCRYPTION_KEY).toMatch(/^[0-9a-fA-F]{64}$/);
+  });
+
+  it('rejects invalid TOKEN_ENCRYPTION_KEY format', () => {
+    expect(() =>
+      validateEnv({ ...baseValidEnv, TOKEN_ENCRYPTION_KEY: 'too-short-key' }),
+    ).toThrow(/TOKEN_ENCRYPTION_KEY/);
   });
 
   it('rejects reserved v_0.1.0+ ports (7000, 8000, 9000)', () => {

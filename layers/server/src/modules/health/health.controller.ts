@@ -1,6 +1,7 @@
 import { Controller, Get } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiOperation, ApiProperty, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { Public } from '../../auth/decorators/public.decorator.js';
 import type { EnvConfig } from '../../config/env.validation.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { RedisService } from '../../redis/redis.service.js';
@@ -41,6 +42,7 @@ export class HealthController {
     private readonly redisService: RedisService,
   ) {}
 
+  @Public()
   @Get()
   @ApiOperation({ summary: 'Check service, database, and Redis health status' })
   @ApiResponse({ status: 200, description: 'Service health status', type: HealthStatus })
