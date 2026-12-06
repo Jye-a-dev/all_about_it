@@ -16,6 +16,7 @@ async function bootstrap(): Promise<void> {
   });
 
   const configService = app.get(ConfigService<EnvConfig, true>);
+  const nodeEnv = configService.get('NODE_ENV', { infer: true });
   const port = configService.get('PORT', { infer: true });
   const appUrl = configService.get('APP_URL', { infer: true });
   const apiPrefix = configService.get('API_PREFIX', { infer: true });
@@ -42,7 +43,7 @@ async function bootstrap(): Promise<void> {
   app.useGlobalFilters(new HttpExceptionFilter());
   app.useGlobalInterceptors(new TransformInterceptor());
 
-  setupSwagger(app, swaggerPath);
+  setupSwagger(app, swaggerPath, nodeEnv);
 
   await app.listen(port, '0.0.0.0');
   app.useLogger(app.get(PinoLogger));

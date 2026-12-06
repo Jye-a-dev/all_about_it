@@ -9,6 +9,7 @@ import {
   Res,
 } from '@nestjs/common';
 import {
+  ApiBasicAuth,
   ApiBearerAuth,
   ApiOperation,
   ApiResponse,
@@ -106,6 +107,7 @@ export class AuthController {
   @Post('logout')
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth('access-token')
+  @ApiBasicAuth('dev-basic')
   @ApiOperation({ summary: 'Revoke current access token (and optional refresh token) via Redis blacklist' })
   @ApiResponse({ status: 200, description: 'Tokens revoked', type: LogoutResponseDto })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
@@ -118,6 +120,7 @@ export class AuthController {
 
   @Get('me')
   @ApiBearerAuth('access-token')
+  @ApiBasicAuth('dev-basic')
   @ApiOperation({ summary: 'Get sanitized profile of currently authenticated user' })
   @ApiResponse({ status: 200, description: 'Authenticated user profile', type: SanitizedUserDto })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
@@ -128,6 +131,7 @@ export class AuthController {
   @Get('admin-ping')
   @Roles(Role.ADMIN)
   @ApiBearerAuth('access-token')
+  @ApiBasicAuth('dev-basic')
   @ApiOperation({ summary: 'Admin-only RBAC verification endpoint' })
   @ApiResponse({ status: 200, description: 'Admin access verified', type: AdminPingResponseDto })
   @ApiResponse({ status: 401, description: 'Unauthorized' })

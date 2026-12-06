@@ -177,4 +177,103 @@ describe('GoogleWorkspaceConnector Root-Folder Discovery', () => {
     });
     expect(fetchSpy).not.toHaveBeenCalled();
   });
+
+  it('scans Knowledge and Programming_Language recursively, extracts category + YAML frontmatter, and skips hidden/binary files', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = extractUrl(input);
+      if (url.includes('%27knowledge-root%27+in+parents')) {
+        return Promise.resolve(
+          mockFetchJson({
+            files: [
+              { id: 'cat-backend', name: 'Backend', mimeType: 'application/vnd.google-apps.folder' },
+              { id: 'hidden-dot', name: '.DS_Store', mimeType: 'application/octet-stream' },
+              { id: 'hidden-underscore', name: '_draft.md', mimeType: 'text/markdown' },
+              { id: 'binary-img', name: 'diagram.png', mimeType: 'image/png' },
+            ],
+          }),
+        );
+      }
+      if (url.includes('%27cat-backend%27+in+parents')) {
+        return Promise.resolve(
+          mockFetchJson({
+            files: [
+              { id: 'sub-nest', name: 'NestJS', mimeType: 'application/vnd.google-apps.folder' },
+            ],
+          }),
+        );
+      }
+      if (url.includes('%27sub-nest%27+in+parents')) {
+        return Promise.resolve(
+          mockFetchJson({
+            files: [
+              { id: 'doc-auth', name: 'Auth.md', mimeType: 'text/markdown' },
+            ],
+          }),
+        );
+      }
+      if (url.includes('%27proglang-root%27+in+parents')) {
+        return Promise.resolve(
+          mockFetchJson({
+            files: [
+              { id: 'cat-ts', name: 'TypeScript', mimeType: 'application/vnd.google-apps.folder' },
+            ],
+          }),
+        );
+      }
+      if (url.includes('%27cat-ts%27+in+parents')) {
+        return Promise.resolve(
+          mockFetchJson({
+            files: [
+              {
+                id: 'doc-ts',
+                name: 'Generics',
+                mimeType: 'application/vnd.google-apps.document',
+                description: 'by_color=#3178C6',
+              },
+            ],
+          }),
+        );
+      }
+      if (url.includes('/files/doc-auth?alt=media')) {
+        return Promise.resolve(
+          new Response('---\ncolor: "#EF4444"\norder: 5\ntitle: "JWT & RBAC"\n---\n# Auth\nBody', {
+            status: 200,
+          }),
+        );
+      }
+      if (url.includes('/files/doc-ts/export?mimeType=text%2Fmarkdown')) {
+        return Promise.resolve(new Response('# Generics\nType-safe code', { status: 200 }));
+      }
+      return Promise.resolve(mockFetchJson({ files: [] }));
+    });
+
+    const connector = new GoogleWorkspaceConnector(createConfigService({}));
+    vi.spyOn(
+      connector as unknown as { getReadonlyAccessToken: () => Promise<string> },
+      'getReadonlyAccessToken',
+    ).mockResolvedValue('fake-readonly-token');
+
+    const result = await connector.fetchDriveOnly({
+      knowledgeFolderId: 'knowledge-root',
+      progLangFolderId: 'proglang-root',
+    });
+
+    expect(result.skillNodes).toHaveLength(2);
+    expect(result.skillNodes[0]).toMatchObject({
+      pillar: 'Knowledge',
+      category: 'Backend',
+      title: 'JWT & RBAC',
+      sourcePath: 'Knowledge/Backend/NestJS/Auth.md',
+      byColor: '#EF4444',
+      sortOrder: 5,
+    });
+    expect(result.skillNodes[0]?.contentHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(result.skillNodes[1]).toMatchObject({
+      pillar: 'Programming_Language',
+      category: 'TypeScript',
+      title: 'Generics',
+      sourcePath: 'Programming_Language/TypeScript/Generics',
+      byColor: '#3178C6',
+    });
+  });
 });

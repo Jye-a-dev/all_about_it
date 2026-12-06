@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Injectable, InternalServerErrorException, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { GoogleAuth } from 'google-auth-library';
@@ -60,6 +61,55 @@ interface DriveListResponse {
 const GOOGLE_DOC_MIME = 'application/vnd.google-apps.document';
 const GOOGLE_FOLDER_MIME = 'application/vnd.google-apps.folder';
 const GOOGLE_SPREADSHEET_MIME = 'application/vnd.google-apps.spreadsheet';
+
+export interface DriveFrontmatterMetadata {
+  byColor: string | null;
+  title: string | null;
+  sortOrder: number | null;
+}
+
+export function computeDriveContentHash(contentMd: string): string {
+  const normalized = contentMd.replace(/\r\n/g, '\n').trim();
+  return createHash('sha256').update(normalized).digest('hex');
+}
+
+export function parseDriveFrontmatter(
+  contentMd: string,
+  description?: string,
+): DriveFrontmatterMetadata {
+  let byColor: string | null = null;
+  let title: string | null = null;
+  let sortOrder: number | null = null;
+
+  const frontmatterMatch = /^---\s*\r?\n([\s\S]*?)\r?\n---/.exec(contentMd);
+  if (frontmatterMatch?.[1]) {
+    const block = frontmatterMatch[1];
+    const colorLine = /^(?:by_?color|color)\s*:\s*['"]?([^\r\n'"]+)['"]?/im.exec(block);
+    if (colorLine?.[1]) {
+      byColor = colorLine[1].trim();
+    }
+    const titleLine = /^title\s*:\s*['"]?([^\r\n'"]+)['"]?/im.exec(block);
+    if (titleLine?.[1]) {
+      title = titleLine[1].trim();
+    }
+    const orderLine = /^(?:sort_?order|order)\s*:\s*['"]?(-?\d+)['"]?/im.exec(block);
+    if (orderLine?.[1]) {
+      const parsed = Number.parseInt(orderLine[1], 10);
+      if (Number.isFinite(parsed)) {
+        sortOrder = parsed;
+      }
+    }
+  }
+
+  if (!byColor && description) {
+    const descMatch = /(?:by_?color|color)\s*[:=]\s*([^\s,;]+)/i.exec(description);
+    if (descMatch?.[1]) {
+      byColor = descMatch[1].trim();
+    }
+  }
+
+  return { byColor, title, sortOrder };
+}
 
 @Injectable()
 export class GoogleWorkspaceConnector {
@@ -136,6 +186,79 @@ export class GoogleWorkspaceConnector {
         fetchedAt: new Date().toISOString(),
       },
     };
+  }
+
+  async fetchDriveOnly(
+    overrides: CmsSourceOverrides = {},
+  ): Promise<{ skillNodes: ParsedDriveSkillNode[]; fetchedAt: string }> {
+    const accessToken = await this.getReadonlyAccessToken();
+    const { knowledgeFolderId, progLangFolderId } = await this.resolveDriveFolderIds(
+      accessToken,
+      overrides,
+    );
+
+    const [knowledgeNodes, progLangNodes] = await Promise.all([
+      this.fetchDrivePillar('Knowledge', knowledgeFolderId, accessToken),
+      this.fetchDrivePillar('Programming_Language', progLangFolderId, accessToken),
+    ]);
+
+    return {
+      skillNodes: [...knowledgeNodes, ...progLangNodes],
+      fetchedAt: new Date().toISOString(),
+    };
+  }
+
+  async resolveDriveFolderIds(
+    accessToken: string,
+    overrides: CmsSourceOverrides = {},
+  ): Promise<{
+    knowledgeFolderId: string;
+    progLangFolderId: string;
+  }> {
+    const explicitKnowledgeId = overrides.knowledgeFolderId?.trim() || undefined;
+    const explicitProgLangId = overrides.progLangFolderId?.trim() || undefined;
+
+    if (explicitKnowledgeId && explicitProgLangId) {
+      return {
+        knowledgeFolderId: explicitKnowledgeId,
+        progLangFolderId: explicitProgLangId,
+      };
+    }
+
+    const rootFolderId =
+      this.configService.get('GOOGLE_DRIVE_ROOT_FOLDER_ID', { infer: true })?.trim() || undefined;
+    if (!rootFolderId) {
+      throw new InternalServerErrorException(
+        'GOOGLE_DRIVE_ROOT_FOLDER_ID is not configured. Set GOOGLE_DRIVE_ROOT_FOLDER_ID and share the folder with the Service Account.',
+      );
+    }
+
+    const rootChildren = await this.listFolderChildren(rootFolderId, accessToken);
+
+    const knowledgeFolderId =
+      explicitKnowledgeId ??
+      this.assertUniqueDiscoveryMatch(
+        rootChildren.filter(
+          (entry) => entry.name === 'Knowledge' && entry.mimeType === GOOGLE_FOLDER_MIME,
+        ),
+        'Knowledge',
+        GOOGLE_FOLDER_MIME,
+        rootFolderId,
+      );
+
+    const progLangFolderId =
+      explicitProgLangId ??
+      this.assertUniqueDiscoveryMatch(
+        rootChildren.filter(
+          (entry) =>
+            entry.name === 'Programming_Language' && entry.mimeType === GOOGLE_FOLDER_MIME,
+        ),
+        'Programming_Language',
+        GOOGLE_FOLDER_MIME,
+        rootFolderId,
+      );
+
+    return { knowledgeFolderId, progLangFolderId };
   }
 
   async resolveSourceIds(
@@ -332,7 +455,7 @@ export class GoogleWorkspaceConnector {
     let sortIndex = 0;
 
     for (const entry of entries) {
-      if (entry.name.startsWith('_')) {
+      if (entry.name.startsWith('_') || entry.name.startsWith('.')) {
         continue;
       }
 
@@ -352,19 +475,22 @@ export class GoogleWorkspaceConnector {
         continue;
       }
 
-      const category = categorySegments.length > 0 ? categorySegments.join('/') : 'General';
-      const cleanTitle = entry.name.replace(/\.(md|txt)$/i, '').trim();
-      const byColor = this.extractByColor(contentMd, entry.description);
+      const category = categorySegments[0] ?? 'General';
+      const frontmatter = parseDriveFrontmatter(contentMd, entry.description);
+      const fallbackTitle = entry.name.replace(/\.(md|txt)$/i, '').trim();
+      const title = frontmatter.title || fallbackTitle;
+      const sourcePath = [pillar, ...categorySegments, entry.name].join('/');
 
       sortIndex += 1;
       accumulator.push({
         pillar,
         category,
-        title: cleanTitle,
-        sourcePath: `${pillar}/${category}/${entry.name}`,
+        title,
+        sourcePath,
         contentMd,
-        byColor,
-        sortOrder: sortIndex,
+        contentHash: computeDriveContentHash(contentMd),
+        byColor: frontmatter.byColor,
+        sortOrder: frontmatter.sortOrder ?? sortIndex,
       });
     }
   }
@@ -423,29 +549,12 @@ export class GoogleWorkspaceConnector {
       entry.mimeType === 'text/plain' ||
       /\.(md|txt)$/i.test(entry.name);
     if (!isPlainOrMarkdown) {
-      this.logger.debug(`Skipping unsupported Drive file "${entry.name}" (${entry.mimeType})`);
+      this.logger.warn(`Skipping unsupported/binary Drive file "${entry.name}" (${entry.mimeType})`);
       return null;
     }
 
     const mediaUrl = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(entry.id)}?alt=media&supportsAllDrives=true`;
     return this.googleGetText(mediaUrl, accessToken);
-  }
-
-  private extractByColor(contentMd: string, description?: string): string | null {
-    const frontmatterMatch = /^---\s*\r?\n([\s\S]*?)\r?\n---/.exec(contentMd);
-    if (frontmatterMatch?.[1]) {
-      const colorLine = /^by_?color\s*:\s*['"]?([^\r\n'"]+)['"]?/im.exec(frontmatterMatch[1]);
-      if (colorLine?.[1]) {
-        return colorLine[1].trim();
-      }
-    }
-    if (description) {
-      const descMatch = /by_?color\s*[:=]\s*([^\s,;]+)/i.exec(description);
-      if (descMatch?.[1]) {
-        return descMatch[1].trim();
-      }
-    }
-    return null;
   }
 
   private async googleGetJson<T>(url: string, accessToken: string): Promise<T> {

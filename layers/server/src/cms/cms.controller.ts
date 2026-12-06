@@ -8,6 +8,7 @@ import {
   Res,
 } from '@nestjs/common';
 import {
+  ApiBasicAuth,
   ApiBearerAuth,
   ApiOperation,
   ApiQuery,
@@ -28,6 +29,7 @@ import {
 
 @ApiTags('Admin CMS Sync')
 @ApiBearerAuth('access-token')
+@ApiBasicAuth('dev-basic')
 @Roles(Role.ADMIN)
 @Controller('v1/admin/sync')
 export class CmsController {
@@ -64,13 +66,14 @@ export class CmsController {
 
     if (dto.async) {
       res.status(HttpStatus.ACCEPTED);
-      return this.cmsSyncService.enqueueAsyncSync(user.id, overrides);
+      return this.cmsSyncService.enqueueAsyncSync(user.id, overrides, dto.source);
     }
 
     res.status(HttpStatus.OK);
     return this.cmsSyncService.syncAll({
       triggeredById: user.id,
       dryRun: dto.dryRun,
+      source: dto.source,
       ...overrides,
     });
   }

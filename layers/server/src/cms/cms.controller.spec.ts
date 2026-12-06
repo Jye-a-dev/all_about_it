@@ -48,7 +48,15 @@ describe('CmsController RBAC & CmsSyncService Rollback', () => {
       getClient: () => ({ get: vi.fn().mockResolvedValue(null) }),
     } as unknown as RedisService;
 
-    const jwtGuard = new JwtAuthGuard(reflector, jwtService, configService, redisService);
+    const prismaService = { user: { upsert: vi.fn() } } as unknown as PrismaService;
+
+    const jwtGuard = new JwtAuthGuard(
+      reflector,
+      jwtService,
+      configService,
+      redisService,
+      prismaService,
+    );
     const rolesGuard = new RolesGuard(reflector);
 
     const syncAllSpy = vi.fn().mockResolvedValue({

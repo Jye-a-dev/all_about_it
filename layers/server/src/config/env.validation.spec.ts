@@ -41,6 +41,7 @@ describe('validateEnv', () => {
       TOKEN_ENCRYPTION_KEY: 'b'.repeat(64),
       GOOGLE_SERVICE_ACCOUNT_JSON_BASE64: 'e30=',
       GOOGLE_DRIVE_ROOT_FOLDER_ID: 'root-folder-id',
+      EMBEDDING_API_KEY: 'prod-embed-key',
     });
     expect(prodParsed.CMS_SYNC_CRON_ENABLED).toBe(true);
     expect(prodParsed.GOOGLE_DRIVE_ROOT_FOLDER_ID).toBe('root-folder-id');
@@ -54,6 +55,7 @@ describe('validateEnv', () => {
         GITHUB_CLIENT_SECRET: 'gh-client-secret',
         TOKEN_ENCRYPTION_KEY: 'b'.repeat(64),
         GOOGLE_SERVICE_ACCOUNT_JSON_BASE64: 'e30=',
+        EMBEDDING_API_KEY: 'prod-embed-key',
       }),
     ).toThrow(/GOOGLE_DRIVE_ROOT_FOLDER_ID/);
   });
@@ -98,5 +100,15 @@ describe('validateEnv', () => {
       const message = error instanceof Error ? error.message : String(error);
       expect(message).not.toContain(secretMarker);
     }
+  });
+
+  it('rejects EMBEDDING_CHUNK_OVERLAP >= EMBEDDING_CHUNK_SIZE', () => {
+    expect(() =>
+      validateEnv({
+        ...baseValidEnv,
+        EMBEDDING_CHUNK_SIZE: '500',
+        EMBEDDING_CHUNK_OVERLAP: '500',
+      }),
+    ).toThrow(/EMBEDDING_CHUNK_OVERLAP/);
   });
 });

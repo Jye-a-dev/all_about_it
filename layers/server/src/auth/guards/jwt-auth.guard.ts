@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import {
   type CanActivate,
   type ExecutionContext,
@@ -7,7 +8,9 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
+import { Role } from '@prisma/client';
 import type { EnvConfig } from '../../config/env.validation.js';
+import { PrismaService } from '../../prisma/prisma.service.js';
 import { RedisService } from '../../redis/redis.service.js';
 import { AUTH_BLACKLIST_PREFIX } from '../auth.constants.js';
 import type { AuthenticatedUser, JwtPayload } from '../auth.types.js';
@@ -25,6 +28,7 @@ export class JwtAuthGuard implements CanActivate {
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService<EnvConfig, true>,
     private readonly redisService: RedisService,
+    private readonly prismaService: PrismaService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -38,7 +42,16 @@ export class JwtAuthGuard implements CanActivate {
     }
 
     const request = context.switchToHttp().getRequest<HttpRequestLike>();
-    const token = this.extractBearerToken(request);
+    const rawHeader = this.getAuthorizationHeader(request);
+
+    if (rawHeader) {
+      const [scheme, credentials] = rawHeader.split(/\s+/, 2);
+      if (scheme?.toLowerCase() === 'basic') {
+        return this.authenticateDevBasic(request, credentials);
+      }
+    }
+
+    const token = this.extractBearerToken(rawHeader);
     if (!token) {
       throw new UnauthorizedException('Missing or invalid authorization header');
     }
@@ -75,10 +88,84 @@ export class JwtAuthGuard implements CanActivate {
     return true;
   }
 
-  private extractBearerToken(request: HttpRequestLike): string | null {
+  private async authenticateDevBasic(
+    request: HttpRequestLike,
+    encodedCredentials: string | undefined,
+  ): Promise<boolean> {
+    const nodeEnv = this.configService.get('NODE_ENV', { infer: true });
+    if (nodeEnv === 'production') {
+      throw new UnauthorizedException('Basic authentication is disabled in production');
+    }
+
+    if (!encodedCredentials) {
+      throw new UnauthorizedException('Missing Basic authentication credentials');
+    }
+
+    const decoded = Buffer.from(encodedCredentials, 'base64').toString('utf8');
+    const colonIndex = decoded.indexOf(':');
+    if (colonIndex === -1) {
+      throw new UnauthorizedException('Malformed Basic authentication credentials');
+    }
+
+    const username = decoded.slice(0, colonIndex).trim();
+    const password = decoded.slice(colonIndex + 1);
+
+    if (username.length === 0) {
+      throw new UnauthorizedException('Username is required for Basic authentication');
+    }
+
+    const configuredPassword = this.configService.get('DEV_BASIC_PASSWORD', { infer: true });
+    if (configuredPassword && configuredPassword.length > 0) {
+      const providedBuf = Buffer.from(password, 'utf8');
+      const expectedBuf = Buffer.from(configuredPassword, 'utf8');
+      if (
+        providedBuf.length !== expectedBuf.length ||
+        !timingSafeEqual(providedBuf, expectedBuf)
+      ) {
+        throw new UnauthorizedException('Invalid dev basic password');
+      }
+    } else if (password.length === 0) {
+      throw new UnauthorizedException('Password is required for Basic authentication');
+    }
+
+    const githubId = `dev:${username}`;
+    const user = await this.prismaService.user.upsert({
+      where: { githubId },
+      create: {
+        githubId,
+        username,
+        email: `${username}@dev.local`,
+        role: Role.MEMBER,
+      },
+      update: {
+        username,
+      },
+    });
+
+    request.user = {
+      id: user.id,
+      githubId: user.githubId,
+      username: user.username,
+      role: user.role,
+      jti: 'dev-basic',
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    };
+
+    return true;
+  }
+
+  private getAuthorizationHeader(request: HttpRequestLike): string | null {
     const rawHeader = request.headers?.authorization;
     const header = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
     if (!header || typeof header !== 'string') {
+      return null;
+    }
+
+    return header.trim();
+  }
+
+  private extractBearerToken(header: string | null): string | null {
+    if (!header) {
       return null;
     }
 

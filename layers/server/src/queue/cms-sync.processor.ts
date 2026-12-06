@@ -71,8 +71,15 @@ export class CmsSyncProcessor extends WorkerHost {
             ? job.data.triggeredBy
             : undefined;
         const jobPayload = job.data?.payload ?? {};
+        const source =
+          job.name === 'sync-drive'
+            ? 'drive'
+            : jobPayload.source === 'sheets' || jobPayload.source === 'drive'
+              ? jobPayload.source
+              : 'all';
         const result = await this.cmsSyncService.syncAll({
           triggeredById,
+          source,
           frameworkSheetId:
             typeof jobPayload.frameworkSheetId === 'string'
               ? jobPayload.frameworkSheetId

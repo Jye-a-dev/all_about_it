@@ -79,8 +79,14 @@ export function generateCombinationSlug(
 }
 
 export function generateSkillNodeSlug(
-  node: Pick<ParsedDriveSkillNode, 'pillar' | 'category' | 'title'>,
+  node: Pick<ParsedDriveSkillNode, 'pillar' | 'category' | 'title'> & { sourcePath?: string },
 ): string {
+  if (node.sourcePath) {
+    const segments = node.sourcePath.split('/').filter(Boolean);
+    if (segments.length > 3) {
+      return toKebabCase(node.sourcePath.replace(/\.(md|txt)$/i, ''));
+    }
+  }
   return toKebabCase(`${node.pillar}-${node.category}-${node.title}`);
 }
 
@@ -267,6 +273,15 @@ export class CmsValidatorService {
     return validated;
   }
 
+  validateDriveSkillNodes(nodes: readonly ParsedDriveSkillNode[]): ValidatedSkillNode[] {
+    const errors: CmsValidationErrorDetail[] = [];
+    const validated = this.validateSkillNodes(nodes, errors);
+    if (errors.length > 0) {
+      throw new CmsValidationException(errors);
+    }
+    return validated;
+  }
+
   private validateSkillNodes(
     nodes: readonly ParsedDriveSkillNode[],
     errors: CmsValidationErrorDetail[],
@@ -307,6 +322,7 @@ export class CmsValidatorService {
         byColor: node.byColor,
         sourcePath: node.sourcePath,
         contentMd: node.contentMd,
+        contentHash: node.contentHash,
         sortOrder: node.sortOrder,
       });
     }

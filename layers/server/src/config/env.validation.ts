@@ -121,6 +121,7 @@ export const envSchema = z
       }),
     JWT_SECRET: z.string().optional().default(''),
     JWT_EXPIRES_IN: z.string().trim().min(1).default('7d'),
+    DEV_BASIC_PASSWORD: z.string().optional().default(''),
     GITHUB_CLIENT_ID: z.string().optional().default(''),
     GITHUB_CLIENT_SECRET: z.string().optional().default(''),
     TOKEN_ENCRYPTION_KEY: z.string().optional().default(''),
@@ -143,6 +144,13 @@ export const envSchema = z
         message: 'AI_SERVICE_URL must be a valid http:// or https:// URL',
       }),
     AI_DAILY_QUOTA_MEMBER: z.coerce.number().int().min(1).default(20),
+    LLM_API_KEY: z.string().optional().default(''),
+    EMBEDDING_PROVIDER: z.enum(['gemini', 'openai', 'disabled']).default('gemini'),
+    EMBEDDING_API_KEY: z.string().optional().default(''),
+    EMBEDDING_MODEL: z.string().trim().min(1).default('text-embedding-004'),
+    EMBEDDING_DIMENSIONS: z.coerce.number().int().min(1).max(3072).default(768),
+    EMBEDDING_CHUNK_SIZE: z.coerce.number().int().min(100).max(8000).default(1000),
+    EMBEDDING_CHUNK_OVERLAP: z.coerce.number().int().min(0).max(2000).default(150),
     OBSERVE_APP_KEY: z.string().optional(),
     OBSERVE_APP_SECRET: z.string().optional(),
   })
@@ -176,8 +184,33 @@ export const envSchema = z
       });
     }
 
+    if (data.EMBEDDING_CHUNK_OVERLAP >= data.EMBEDDING_CHUNK_SIZE) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['EMBEDDING_CHUNK_OVERLAP'],
+        message: 'EMBEDDING_CHUNK_OVERLAP must be less than EMBEDDING_CHUNK_SIZE',
+      });
+    }
+
     if (data.NODE_ENV !== 'production') {
       return;
+    }
+
+    if (data.EMBEDDING_PROVIDER !== 'disabled') {
+      const effectiveEmbeddingKey = (data.EMBEDDING_API_KEY || data.LLM_API_KEY).trim();
+      if (!effectiveEmbeddingKey) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['EMBEDDING_API_KEY'],
+          message: 'EMBEDDING_API_KEY (or LLM_API_KEY) is required in production when EMBEDDING_PROVIDER is enabled',
+        });
+      } else if (hasPlaceholderValue(effectiveEmbeddingKey)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['EMBEDDING_API_KEY'],
+          message: 'EMBEDDING_API_KEY must not use a placeholder value in production',
+        });
+      }
     }
 
     if (data.JWT_SECRET.trim().length < 32) {

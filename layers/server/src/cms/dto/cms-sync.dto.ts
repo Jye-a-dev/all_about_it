@@ -1,7 +1,16 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsBoolean, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
+import type { DriveSyncStats, SyncSourceScope } from '../cms.types.js';
 
 export class TriggerSyncDto {
+  @ApiPropertyOptional({
+    description: 'Sync scope: all (Sheets + Drive), sheets only, or drive only',
+    enum: ['all', 'sheets', 'drive'],
+    default: 'all',
+  })
+  @IsOptional()
+  @IsIn(['all', 'sheets', 'drive'])
+  source?: SyncSourceScope;
   @ApiPropertyOptional({
     description: 'Validate and parse CMS data without writing to DB or Redis',
     default: false,
@@ -58,6 +67,11 @@ export class SyncExecutionResponseDto {
 
   @ApiProperty()
   dryRun!: boolean;
+
+  @ApiPropertyOptional({
+    description: 'Detailed statistics for Google Drive Knowledge & Programming_Language sync',
+  })
+  driveStats?: DriveSyncStats;
 }
 
 export class AsyncSyncAcceptedDto {

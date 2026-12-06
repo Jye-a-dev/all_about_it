@@ -21,3 +21,9 @@ Inherits and complies with [target.md](../../.skills/target.md) and [contraint.m
   - `Contributor`: `Member` + submit draft articles/templates to `pending_review` (cannot mutate live records).
   - `Admin`: Full Registry governance, trigger `/api/v1/admin/sync` & `/telemetry/sync`, approve `pending_review`.
 - **Mandatory Ownership Check:** Every read/write on `presets`, `ai_logs`, or `export-*` MUST enforce `resource.owner_id === currentUser.id` in the service layer, returning `403 Forbidden` on mismatch.
+
+## 3. Zero Auto-Seeding & Single-Admin Test Policy
+- **Zero Auto-Seeding:** NEVER auto-seed dummy users, `tech_stacks`, `skill_nodes`, or `presets` on server startup, migrations, or default scripts, and NEVER create junk test accounts (`manual_admin`, `manual_tester`, `test_user_*`, `seed_*`) in PostgreSQL.
+- **Single-Admin Integration/E2E Testing:** Real-DB integration/E2E or manual tests MUST use only the single fixed Admin account (`TEST_ADMIN_GITHUB_ID`), matching the sole `ADMIN` record in `users`.
+- **RBAC Denial Testing (`401`/`403`):** Test unauthorized/forbidden paths using empty/invalid tokens or unit-test Guard mocks; NEVER insert extra `MEMBER` or `ADMIN` users into real PostgreSQL.
+- **Post-Test Cleanup:** Clean up/rollback all transient test records (`sync_logs`, `knowledge_chunks`, temporary `registry_snapshots`) immediately after tests, leaving only the single `ADMIN` user intact.

@@ -1,9 +1,20 @@
 export type DrivePillar = 'Knowledge' | 'Programming_Language';
+export type SyncSourceScope = 'all' | 'sheets' | 'drive';
 
 export interface CmsSourceOverrides {
   frameworkSheetId?: string;
   knowledgeFolderId?: string;
   progLangFolderId?: string;
+}
+
+export interface DriveSyncStats {
+  filesScanned: number;
+  filesUpdated: number;
+  filesSkippedUnchanged: number;
+  filesDeleted: number;
+  chunksUpserted: number;
+  embeddingsGenerated: number;
+  durationMs: number;
 }
 
 export interface ParsedTechStackRow {
@@ -72,6 +83,7 @@ export interface ParsedDriveSkillNode {
   title: string;
   sourcePath: string;
   contentMd: string;
+  contentHash?: string;
   byColor: string | null;
   sortOrder: number;
 }
@@ -131,6 +143,7 @@ export interface ValidatedSkillNode {
   byColor: string | null;
   sourcePath: string;
   contentMd: string;
+  contentHash?: string;
   sortOrder: number;
 }
 

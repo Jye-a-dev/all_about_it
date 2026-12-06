@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { InjectQueue } from '@nestjs/bullmq';
-import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, Optional, type OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma, SyncSource, SyncStatus, TemplateStatus } from '@prisma/client';
 import type { Queue } from 'bullmq';
@@ -10,12 +10,19 @@ import { CMS_SYNC_QUEUE, type CmsSyncJobData } from '../queue/queue.constants.js
 import { REDIS_CACHE_KEYS } from '../redis/redis.constants.js';
 import { RedisService } from '../redis/redis.service.js';
 import { CmsValidationException, CmsValidatorService } from './cms-validator.service.js';
-import type { CmsSourceOverrides, ValidatedRegistryPayload } from './cms.types.js';
+import type {
+  CmsSourceOverrides,
+  DriveSyncStats,
+  SyncSourceScope,
+  ValidatedRegistryPayload,
+} from './cms.types.js';
+import { DriveKnowledgeSyncService } from './drive-knowledge-sync.service.js';
 import { GoogleWorkspaceConnector } from './google-workspace.connector.js';
 
 export interface SyncExecutionOptions extends CmsSourceOverrides {
   triggeredById?: string;
   dryRun?: boolean;
+  source?: SyncSourceScope;
 }
 
 export interface SyncExecutionResult {
@@ -24,6 +31,7 @@ export interface SyncExecutionResult {
   recordsProcessed: number;
   durationMs: number;
   dryRun: boolean;
+  driveStats?: DriveSyncStats;
 }
 
 export interface AsyncSyncResult {
@@ -43,6 +51,7 @@ export class CmsSyncService implements OnModuleInit {
     private readonly redisService: RedisService,
     private readonly configService: ConfigService<EnvConfig, true>,
     @InjectQueue(CMS_SYNC_QUEUE) private readonly cmsSyncQueue: Queue<CmsSyncJobData>,
+    @Optional() private readonly driveKnowledgeSyncService?: DriveKnowledgeSyncService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -74,11 +83,14 @@ export class CmsSyncService implements OnModuleInit {
   async enqueueAsyncSync(
     triggeredById?: string,
     overrides: CmsSourceOverrides = {},
+    source: SyncSourceScope = 'all',
   ): Promise<AsyncSyncResult> {
-    const job = await this.cmsSyncQueue.add('sync-sheets', {
+    const jobName = source === 'drive' ? 'sync-drive' : 'sync-sheets';
+    const job = await this.cmsSyncQueue.add(jobName, {
       triggeredBy: triggeredById,
       timestamp: new Date().toISOString(),
       payload: {
+        source,
         ...(overrides.frameworkSheetId ? { frameworkSheetId: overrides.frameworkSheetId } : {}),
         ...(overrides.knowledgeFolderId ? { knowledgeFolderId: overrides.knowledgeFolderId } : {}),
         ...(overrides.progLangFolderId ? { progLangFolderId: overrides.progLangFolderId } : {}),
@@ -94,6 +106,11 @@ export class CmsSyncService implements OnModuleInit {
   async syncAll(options: SyncExecutionOptions = {}): Promise<SyncExecutionResult> {
     const startedAt = performance.now();
     const dryRun = Boolean(options.dryRun);
+    const source: SyncSourceScope = options.source ?? 'all';
+
+    if (source === 'drive') {
+      return this.syncDriveOnly(options, startedAt);
+    }
 
     const extraction = await this.connector.fetchAll({
       frameworkSheetId: options.frameworkSheetId,
@@ -114,17 +131,30 @@ export class CmsSyncService implements OnModuleInit {
       throw error;
     }
 
+    if (source === 'sheets') {
+      payload = { ...payload, skillsTree: [] };
+    }
+
     const versionHash = this.computeVersionHash(payload);
     const recordsProcessed =
       payload.techStacks.length + payload.combinations.length + payload.skillsTree.length;
 
     if (dryRun) {
+      const driveStats =
+        source === 'all' && this.driveKnowledgeSyncService
+          ? await this.driveKnowledgeSyncService.syncDriveNodes(payload.skillsTree, {
+              triggeredById: options.triggeredById,
+              dryRun: true,
+              recordSyncLog: false,
+            })
+          : undefined;
       return {
         versionHash,
         snapshotId: null,
         recordsProcessed,
         durationMs: Math.max(1, Math.round(performance.now() - startedAt)),
         dryRun: true,
+        ...(driveStats ? { driveStats } : {}),
       };
     }
 
@@ -194,29 +224,31 @@ export class CmsSyncService implements OnModuleInit {
         });
       }
 
-      for (const node of payload.skillsTree) {
-        await tx.skillNode.upsert({
-          where: { slug: node.slug },
-          create: {
-            slug: node.slug,
-            pillar: node.pillar,
-            category: node.category,
-            title: node.title,
-            byColor: node.byColor,
-            sourcePath: node.sourcePath,
-            contentMd: node.contentMd,
-            sortOrder: node.sortOrder,
-          },
-          update: {
-            pillar: node.pillar,
-            category: node.category,
-            title: node.title,
-            byColor: node.byColor,
-            sourcePath: node.sourcePath,
-            contentMd: node.contentMd,
-            sortOrder: node.sortOrder,
-          },
-        });
+      if (source === 'all' && !this.driveKnowledgeSyncService) {
+        for (const node of payload.skillsTree) {
+          await tx.skillNode.upsert({
+            where: { slug: node.slug },
+            create: {
+              slug: node.slug,
+              pillar: node.pillar,
+              category: node.category,
+              title: node.title,
+              byColor: node.byColor,
+              sourcePath: node.sourcePath,
+              contentMd: node.contentMd,
+              sortOrder: node.sortOrder,
+            },
+            update: {
+              pillar: node.pillar,
+              category: node.category,
+              title: node.title,
+              byColor: node.byColor,
+              sourcePath: node.sourcePath,
+              contentMd: node.contentMd,
+              sortOrder: node.sortOrder,
+            },
+          });
+        }
       }
 
       const templates = await tx.techStack.findMany({
@@ -241,12 +273,64 @@ export class CmsSyncService implements OnModuleInit {
 
     await this.warmRedisCaches(versionHash, snapshotId, payload, approvedTemplates);
 
+    let driveStats: DriveSyncStats | undefined;
+    if (source === 'all' && this.driveKnowledgeSyncService) {
+      driveStats = await this.driveKnowledgeSyncService.syncDriveNodes(payload.skillsTree, {
+        triggeredById: options.triggeredById,
+        dryRun: false,
+        recordSyncLog: true,
+      });
+    }
+
     return {
       versionHash,
       snapshotId,
       recordsProcessed,
       durationMs: Math.max(1, Math.round(performance.now() - startedAt)),
       dryRun: false,
+      ...(driveStats ? { driveStats } : {}),
+    };
+  }
+
+  private async syncDriveOnly(
+    options: SyncExecutionOptions,
+    startedAt: number,
+  ): Promise<SyncExecutionResult> {
+    const dryRun = Boolean(options.dryRun);
+    const driveExtraction = await this.connector.fetchDriveOnly({
+      knowledgeFolderId: options.knowledgeFolderId,
+      progLangFolderId: options.progLangFolderId,
+    });
+
+    let validatedNodes;
+    try {
+      validatedNodes = this.validator.validateDriveSkillNodes(driveExtraction.skillNodes);
+    } catch (error) {
+      if (error instanceof CmsValidationException) {
+        const durationMs = Math.max(1, Math.round(performance.now() - startedAt));
+        if (!dryRun) {
+          await this.recordFailedSyncLog(options.triggeredById, error, durationMs, SyncSource.GOOGLE_DRIVE);
+        }
+      }
+      throw error;
+    }
+
+    const versionHash = createHash('sha256').update(JSON.stringify(validatedNodes)).digest('hex');
+    const driveStats = this.driveKnowledgeSyncService
+      ? await this.driveKnowledgeSyncService.syncDriveNodes(validatedNodes, {
+          triggeredById: options.triggeredById,
+          dryRun,
+          recordSyncLog: !dryRun,
+        })
+      : undefined;
+
+    return {
+      versionHash,
+      snapshotId: null,
+      recordsProcessed: validatedNodes.length,
+      durationMs: Math.max(1, Math.round(performance.now() - startedAt)),
+      dryRun,
+      ...(driveStats ? { driveStats } : {}),
     };
   }
 
@@ -283,11 +367,12 @@ export class CmsSyncService implements OnModuleInit {
     triggeredById: string | undefined,
     error: CmsValidationException,
     durationMs: number,
+    source: SyncSource = SyncSource.GOOGLE_SHEETS,
   ): Promise<void> {
     try {
       await this.prisma.syncLog.create({
         data: {
-          source: SyncSource.GOOGLE_SHEETS,
+          source,
           status: SyncStatus.FAILED,
           triggeredById: triggeredById ?? null,
           recordsProcessed: 0,

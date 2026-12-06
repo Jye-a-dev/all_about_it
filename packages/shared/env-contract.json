@@ -42,7 +42,8 @@
           "JWT_EXPIRES_IN",
           "GITHUB_CLIENT_ID",
           "GITHUB_CLIENT_SECRET",
-          "TOKEN_ENCRYPTION_KEY"
+          "TOKEN_ENCRYPTION_KEY",
+          "DEV_BASIC_PASSWORD"
         ],
         "T-006_T-007_cms_sync": [
           "GOOGLE_SERVICE_ACCOUNT_JSON_BASE64",
@@ -73,7 +74,8 @@
           "JWT_EXPIRES_IN",
           "GITHUB_CLIENT_ID",
           "GITHUB_CLIENT_SECRET",
-          "TOKEN_ENCRYPTION_KEY"
+          "TOKEN_ENCRYPTION_KEY",
+          "DEV_BASIC_PASSWORD"
         ],
         "T-006_T-007_cms_sync": [
           "GOOGLE_SERVICE_ACCOUNT_JSON_BASE64",
