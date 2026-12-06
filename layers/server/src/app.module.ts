@@ -11,9 +11,11 @@ import { CmsModule } from './cms/cms.module.js';
 import { type EnvConfig, validateEnv } from './config/env.validation.js';
 import { ExampleModule } from './modules/example/example.module.js';
 import { HealthModule } from './modules/health/health.module.js';
+import { PresetsModule } from './presets/presets.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { QueueModule } from './queue/queue.module.js';
 import { RedisModule } from './redis/redis.module.js';
+import { StacksModule } from './stacks/stacks.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -65,6 +67,8 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     QueueModule,
     AuthModule,
     CmsModule,
+    StacksModule,
+    PresetsModule,
     HealthModule,
     ExampleModule,
   ],
