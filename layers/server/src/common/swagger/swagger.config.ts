@@ -9,9 +9,11 @@ export function setupSwagger(
   const normalizedPath = swaggerPath.replace(/^\/+/, '');
 
   const builder = new DocumentBuilder()
-    .setTitle('NestJS Production Template API')
-    .setDescription('Production-ready NestJS REST API documentation')
-    .setVersion('1.0.0')
+    .setTitle('AllAboutIT Core API')
+    .setDescription(
+      'AllAboutIT v_0.0.1 Layer 3 Core API — Tech Stacks, Architecture Presets, Skill Tree, CMS Sync & Auth',
+    )
+    .setVersion('0.0.1')
     .addBearerAuth(
       {
         type: 'http',

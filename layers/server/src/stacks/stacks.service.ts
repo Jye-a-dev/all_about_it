@@ -277,10 +277,13 @@ export class StacksService {
 
   private async invalidateCaches(): Promise<void> {
     try {
-      await this.redisService.del(
-        REDIS_CACHE_KEYS.TEMPLATES_APPROVED,
-        REDIS_CACHE_KEYS.REGISTRY_ACTIVE,
-      );
+      await Promise.all([
+        this.redisService.del(
+          REDIS_CACHE_KEYS.TEMPLATES_APPROVED,
+          REDIS_CACHE_KEYS.REGISTRY_ACTIVE,
+        ),
+        this.redisService.delByPrefix?.(REDIS_CACHE_KEYS.CALCULATOR_ESTIMATE_PREFIX),
+      ]);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       this.logger.warn(`Redis cache invalidation failed (non-fatal): ${reason}`);

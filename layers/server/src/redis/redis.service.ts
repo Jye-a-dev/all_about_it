@@ -130,6 +130,41 @@ export class RedisService implements OnModuleDestroy {
     return this.client.del(...keys);
   }
 
+  async delByPrefix(prefix: string): Promise<number> {
+    if (!prefix) {
+      return 0;
+    }
+
+    if (this.shouldUseFallback()) {
+      let deleted = 0;
+      for (const key of Array.from(this.memoryFallback.keys())) {
+        if (key.startsWith(prefix)) {
+          this.memoryFallback.delete(key);
+          deleted += 1;
+        }
+      }
+      return deleted;
+    }
+
+    let cursor = '0';
+    let deleted = 0;
+    do {
+      const [nextCursor, keys] = await this.client.scan(
+        cursor,
+        'MATCH',
+        `${prefix}*`,
+        'COUNT',
+        100,
+      );
+      cursor = nextCursor;
+      if (keys.length > 0) {
+        deleted += await this.client.del(...keys);
+      }
+    } while (cursor !== '0');
+
+    return deleted;
+  }
+
   async incrWithExpire(key: string, ttlSeconds: number): Promise<number> {
     const ttl = Math.max(1, Math.floor(ttlSeconds));
     if (this.shouldUseFallback()) {

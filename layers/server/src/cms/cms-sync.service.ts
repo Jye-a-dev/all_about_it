@@ -404,6 +404,7 @@ export class CmsSyncService implements OnModuleInit {
         }),
         this.redisService.setJson(REDIS_CACHE_KEYS.TEMPLATES_APPROVED, approvedTemplates),
         this.redisService.setJson(REDIS_CACHE_KEYS.SKILLS_TREE, payload.skillsTree),
+        this.redisService.delByPrefix?.(REDIS_CACHE_KEYS.CALCULATOR_ESTIMATE_PREFIX),
       ]);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);

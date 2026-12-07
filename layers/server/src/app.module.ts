@@ -7,10 +7,11 @@ import { LoggerModule } from 'nestjs-pino';
 import { AuthModule } from './auth/auth.module.js';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from './auth/guards/roles.guard.js';
+import { CalculatorModule } from './calculator/calculator.module.js';
 import { CmsModule } from './cms/cms.module.js';
 import { type EnvConfig, validateEnv } from './config/env.validation.js';
-import { ExampleModule } from './modules/example/example.module.js';
 import { HealthModule } from './modules/health/health.module.js';
+import { SkillsModule } from './modules/skills/skills.module.js';
 import { PresetsModule } from './presets/presets.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { QueueModule } from './queue/queue.module.js';
@@ -67,10 +68,11 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     QueueModule,
     AuthModule,
     CmsModule,
+    CalculatorModule,
     StacksModule,
     PresetsModule,
     HealthModule,
-    ExampleModule,
+    SkillsModule,
   ],
   providers: [
     {
