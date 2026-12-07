@@ -1,9 +1,13 @@
 # Environment & Secrets
 .env
 .env.*
+.env_*
+.env_production
 !.env.example
 layers/**/.env
 layers/**/.env.*
+layers/**/.env_*
+layers/**/.env_production
 !layers/**/.env.example
 *.pem
 *.key

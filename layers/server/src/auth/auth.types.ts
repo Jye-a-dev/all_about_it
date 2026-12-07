@@ -15,6 +15,7 @@ export interface AuthenticatedUser {
   id: string;
   githubId: string;
   username: string;
+  email?: string | null;
   role: Role;
   jti: string;
   exp: number;

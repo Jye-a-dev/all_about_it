@@ -294,4 +294,153 @@ describe('JwtAuthGuard, RolesGuard, and assertOwnership', () => {
     await expect(guard.canActivate(ctx)).rejects.toThrow(UnauthorizedException);
     expect(upsertMock).not.toHaveBeenCalled();
   });
+
+  it('auto-authenticates single Dev Admin when NODE_ENV=development, DEV_ADMIN_* set, and no Authorization header', async () => {
+    const reflector = {
+      getAllAndOverride: vi.fn(() => false),
+    } as unknown as Reflector;
+    const configService = {
+      get: vi.fn((key: string) => {
+        if (key === 'NODE_ENV') return 'development';
+        if (key === 'DEV_ADMIN_EMAIL') return 'admin@allaboutit.local';
+        if (key === 'DEV_ADMIN_PASSWORD') return 'local-dev-pass';
+        if (key === 'TEST_ADMIN_GITHUB_ID') return 'dev:manual_admin@dev.local';
+        return jwtSecret;
+      }),
+    } as unknown as ConfigService<EnvConfig, true>;
+    const redisService = { getClient: () => ({ get: vi.fn() }) } as unknown as RedisService;
+    const findUniqueMock = vi.fn().mockResolvedValue({
+      id: 'admin-1',
+      githubId: 'dev:manual_admin@dev.local',
+      username: 'manual_admin',
+      email: 'admin@allaboutit.local',
+      role: Role.ADMIN,
+    });
+    const findFirstMock = vi.fn();
+    const createMock = vi.fn();
+    const prismaService = {
+      user: {
+        findUnique: findUniqueMock,
+        findFirst: findFirstMock,
+        create: createMock,
+      },
+    } as unknown as PrismaService;
+
+    const guard = new JwtAuthGuard(reflector, jwtService, configService, redisService, prismaService);
+    const request: Record<string, unknown> = { headers: {} };
+    const ctx = createExecutionContext(request);
+
+    await expect(guard.canActivate(ctx)).resolves.toBe(true);
+    expect(findUniqueMock).toHaveBeenCalledWith({
+      where: { githubId: 'dev:manual_admin@dev.local' },
+    });
+    expect(createMock).not.toHaveBeenCalled();
+    expect(request.user).toMatchObject({
+      id: 'admin-1',
+      githubId: 'dev:manual_admin@dev.local',
+      username: 'manual_admin',
+      email: 'admin@allaboutit.local',
+      role: Role.ADMIN,
+    });
+  });
+
+  it('rejects requests without Authorization header when DEV_ADMIN_EMAIL or DEV_ADMIN_PASSWORD is empty in development', async () => {
+    const reflector = {
+      getAllAndOverride: vi.fn(() => false),
+    } as unknown as Reflector;
+    const redisService = { getClient: () => ({ get: vi.fn() }) } as unknown as RedisService;
+    const prismaService = {
+      user: { findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
+    } as unknown as PrismaService;
+
+    const missingPasswordConfig = {
+      get: vi.fn((key: string) => {
+        if (key === 'NODE_ENV') return 'development';
+        if (key === 'DEV_ADMIN_EMAIL') return 'admin@allaboutit.local';
+        if (key === 'DEV_ADMIN_PASSWORD') return '   ';
+        return jwtSecret;
+      }),
+    } as unknown as ConfigService<EnvConfig, true>;
+
+    const guardMissingPass = new JwtAuthGuard(
+      reflector,
+      jwtService,
+      missingPasswordConfig,
+      redisService,
+      prismaService,
+    );
+    await expect(
+      guardMissingPass.canActivate(createExecutionContext({ headers: {} })),
+    ).rejects.toThrow(UnauthorizedException);
+
+    const missingEmailConfig = {
+      get: vi.fn((key: string) => {
+        if (key === 'NODE_ENV') return 'development';
+        if (key === 'DEV_ADMIN_EMAIL') return '';
+        if (key === 'DEV_ADMIN_PASSWORD') return 'local-dev-pass';
+        return jwtSecret;
+      }),
+    } as unknown as ConfigService<EnvConfig, true>;
+
+    const guardMissingEmail = new JwtAuthGuard(
+      reflector,
+      jwtService,
+      missingEmailConfig,
+      redisService,
+      prismaService,
+    );
+    await expect(
+      guardMissingEmail.canActivate(createExecutionContext({ headers: {} })),
+    ).rejects.toThrow(UnauthorizedException);
+  });
+
+  it('always rejects requests without Authorization header in production even if DEV_ADMIN_* are set', async () => {
+    const reflector = {
+      getAllAndOverride: vi.fn(() => false),
+    } as unknown as Reflector;
+    const configService = {
+      get: vi.fn((key: string) => {
+        if (key === 'NODE_ENV') return 'production';
+        if (key === 'DEV_ADMIN_EMAIL') return 'admin@allaboutit.local';
+        if (key === 'DEV_ADMIN_PASSWORD') return 'local-dev-pass';
+        return jwtSecret;
+      }),
+    } as unknown as ConfigService<EnvConfig, true>;
+    const redisService = { getClient: () => ({ get: vi.fn() }) } as unknown as RedisService;
+    const findUniqueMock = vi.fn();
+    const prismaService = {
+      user: { findUnique: findUniqueMock, findFirst: vi.fn(), create: vi.fn() },
+    } as unknown as PrismaService;
+
+    const guard = new JwtAuthGuard(reflector, jwtService, configService, redisService, prismaService);
+    await expect(guard.canActivate(createExecutionContext({ headers: {} }))).rejects.toThrow(
+      UnauthorizedException,
+    );
+    expect(findUniqueMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects Authorization: Bearer invalid_token in development even when DEV_ADMIN_* are configured', async () => {
+    const reflector = {
+      getAllAndOverride: vi.fn(() => false),
+    } as unknown as Reflector;
+    const configService = {
+      get: vi.fn((key: string) => {
+        if (key === 'NODE_ENV') return 'development';
+        if (key === 'DEV_ADMIN_EMAIL') return 'admin@allaboutit.local';
+        if (key === 'DEV_ADMIN_PASSWORD') return 'local-dev-pass';
+        return jwtSecret;
+      }),
+    } as unknown as ConfigService<EnvConfig, true>;
+    const redisService = { getClient: () => ({ get: vi.fn() }) } as unknown as RedisService;
+    const prismaService = {
+      user: { findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
+    } as unknown as PrismaService;
+
+    const guard = new JwtAuthGuard(reflector, jwtService, configService, redisService, prismaService);
+    const ctx = createExecutionContext({
+      headers: { authorization: 'Bearer invalid_token' },
+    });
+
+    await expect(guard.canActivate(ctx)).rejects.toThrow(UnauthorizedException);
+  });
 });

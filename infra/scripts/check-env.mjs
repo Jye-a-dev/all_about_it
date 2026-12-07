@@ -180,7 +180,8 @@ function checkGitSecretGuardrail() {
   const forbiddenPatterns = [
     {
       name: 'tracked .env file',
-      test: (filePath) => /(^|\/)\.env($|\.)/i.test(filePath) && !/\.env\.example$/i.test(filePath),
+      test: (filePath) =>
+        /(^|\/)\.env($|[._])/i.test(filePath) && !/\.env\.example$/i.test(filePath),
     },
     {
       name: 'tracked certificate/key file',
