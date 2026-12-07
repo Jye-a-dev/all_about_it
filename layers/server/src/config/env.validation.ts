@@ -122,6 +122,16 @@ export const envSchema = z
     JWT_SECRET: z.string().optional().default(''),
     JWT_EXPIRES_IN: z.string().trim().min(1).default('7d'),
     DEV_BASIC_PASSWORD: z.string().optional().default(''),
+    DEV_ADMIN_EMAIL: z
+      .string()
+      .trim()
+      .optional()
+      .default('')
+      .refine((value) => value.length === 0 || z.string().email().safeParse(value).success, {
+        message: 'DEV_ADMIN_EMAIL must be a valid email address when provided',
+      }),
+    DEV_ADMIN_PASSWORD: z.string().optional().default(''),
+    TEST_ADMIN_GITHUB_ID: z.string().trim().optional().default(''),
     GITHUB_CLIENT_ID: z.string().optional().default(''),
     GITHUB_CLIENT_SECRET: z.string().optional().default(''),
     TOKEN_ENCRYPTION_KEY: z.string().optional().default(''),
@@ -194,6 +204,22 @@ export const envSchema = z
 
     if (data.NODE_ENV !== 'production') {
       return;
+    }
+
+    if (data.DEV_ADMIN_EMAIL.trim().length > 0) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['DEV_ADMIN_EMAIL'],
+        message: 'DEV_ADMIN_EMAIL must not be set in production',
+      });
+    }
+
+    if (data.DEV_ADMIN_PASSWORD.trim().length > 0) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['DEV_ADMIN_PASSWORD'],
+        message: 'DEV_ADMIN_PASSWORD must not be set in production',
+      });
     }
 
     if (data.EMBEDDING_PROVIDER !== 'disabled') {

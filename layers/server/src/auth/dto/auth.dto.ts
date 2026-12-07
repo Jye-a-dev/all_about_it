@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Role } from '@prisma/client';
-import { IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsEmail, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 
 export class LoginDto {
   @ApiPropertyOptional({
@@ -21,6 +21,23 @@ export class LoginDto {
   @MinLength(2)
   @MaxLength(64)
   dev_username?: string;
+
+  @ApiPropertyOptional({
+    description: 'Local development admin email (active only when NODE_ENV=development)',
+    example: 'admin@allaboutit.local',
+  })
+  @IsOptional()
+  @IsEmail()
+  email?: string;
+
+  @ApiPropertyOptional({
+    description: 'Local development admin password (active only when NODE_ENV=development)',
+    example: 'your_local_dev_password',
+  })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  password?: string;
 }
 
 export class RefreshTokenDto {

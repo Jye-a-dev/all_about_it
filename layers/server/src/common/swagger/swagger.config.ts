@@ -23,13 +23,13 @@ export function setupSwagger(
       'access-token',
     );
 
-  if (nodeEnv !== 'production') {
+  if (nodeEnv === 'development') {
     builder.addBasicAuth(
       {
         type: 'http',
         scheme: 'basic',
         description:
-          'Dev local only: nhập dev_username bất kỳ (vd: manual_admin) và password bất kỳ',
+          'Local dev only: dùng POST /api/v1/auth/login với DEV_ADMIN_EMAIL & DEV_ADMIN_PASSWORD để lấy JWT Admin, hoặc nhập dev_username tại đây',
       },
       'dev-basic',
     );

@@ -86,9 +86,13 @@ export class AuthController {
   @Public()
   @Post('login')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Login via GitHub OAuth token or dev_username (non-production only)' })
+  @ApiOperation({
+    summary:
+      'Login via GitHub OAuth token, local dev admin email/password (development only), or dev_username (non-production only)',
+  })
   @ApiResponse({ status: 200, description: 'Authenticated user and JWT pair', type: AuthTokensResponseDto })
   @ApiResponse({ status: 400, description: 'Validation failed or missing credentials' })
+  @ApiResponse({ status: 401, description: 'Invalid credentials or bypass disabled' })
   @ApiResponse({ status: 403, description: 'dev_username disabled in production' })
   async login(@Body() dto: LoginDto): Promise<AuthTokensResponse> {
     return this.authService.login(dto);

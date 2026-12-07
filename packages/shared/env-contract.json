@@ -13,6 +13,7 @@
   },
   "reservedPorts": [7000, 8000, 9000],
   "reservedPortVars": ["DESKTOP_PORT", "MOBILE_PORT", "BLOCKCHAIN_PORT"],
+  "local_dev_only": ["DEV_ADMIN_EMAIL", "DEV_ADMIN_PASSWORD"],
   "placeholderPatterns": ["change_me", "[PROJECT-REF]", "[PASSWORD]", "your_"],
   "layers": {
     "root": {

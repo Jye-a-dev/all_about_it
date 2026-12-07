@@ -77,11 +77,19 @@ function validateLayer(layerName, envPath, examplePath, contract) {
   const layerContract = contract.layers[layerName] ?? { required: [], optional_until_feature: {} };
   const requiredSet = new Set(layerContract.required ?? []);
   const optionalSet = new Set(Object.values(layerContract.optional_until_feature ?? {}).flat());
+  const localDevOnlySet = new Set([
+    ...(contract.local_dev_only ?? []),
+    ...(layerContract.local_dev_only ?? []),
+  ]);
   const nodeEnv = effectiveMap.get('NODE_ENV') ?? 'development';
 
   // 1. Key sync check (.env vs .env.example)
   for (const key of exampleMap.keys()) {
     if (!effectiveMap.has(key)) {
+      if (localDevOnlySet.has(key)) {
+        rows.push({ key, status: 'LOCAL-ONLY-ABSENT (masked)' });
+        continue;
+      }
       errors.push(`[${layerName}] Missing key in .env (present in .env.example): ${key}`);
       rows.push({ key, status: 'MISSING / INVALID (missing key)' });
     }
@@ -90,6 +98,19 @@ function validateLayer(layerName, envPath, examplePath, contract) {
   // 2. Required & placeholder check
   for (const key of effectiveMap.keys()) {
     const val = effectiveMap.get(key) ?? '';
+    if (localDevOnlySet.has(key)) {
+      if (nodeEnv === 'production' && val.trim().length > 0) {
+        errors.push(`[${layerName}] Security violation: ${key} must NOT be set in production`);
+        rows.push({ key, status: 'FORBIDDEN IN PRODUCTION (masked)' });
+      } else {
+        rows.push({
+          key,
+          status: val.trim().length === 0 ? 'LOCAL-ONLY-EMPTY (masked)' : 'LOCAL-ONLY-SET (masked)',
+        });
+      }
+      continue;
+    }
+
     const isRequired =
       requiredSet.has(key) ||
       (nodeEnv === 'production' &&

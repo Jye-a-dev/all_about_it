@@ -3,6 +3,7 @@ import envContract from './env-contract.json' with { type: 'json' };
 export const LOCKED_PORTS = envContract.lockedPorts;
 export const RESERVED_PORTS = envContract.reservedPorts as readonly number[];
 export const RESERVED_PORT_VARS = envContract.reservedPortVars as readonly string[];
+export const LOCAL_DEV_ONLY_VARS = envContract.local_dev_only as readonly string[];
 export const PLACEHOLDER_PATTERNS = envContract.placeholderPatterns as readonly string[];
 
 export type LayerContractKey = keyof typeof envContract.layers;

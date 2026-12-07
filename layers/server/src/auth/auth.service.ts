@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import {
   BadRequestException,
   ForbiddenException,
@@ -172,6 +172,10 @@ export class AuthService {
       return this.issueTokenPair(user);
     }
 
+    if (dto.email !== undefined || dto.password !== undefined) {
+      return this.loginWithDevAdminBypass(dto.email, dto.password);
+    }
+
     if (dto.dev_username) {
       const nodeEnv = this.configService.get('NODE_ENV', { infer: true });
       if (nodeEnv === 'production') {
@@ -195,7 +199,92 @@ export class AuthService {
       return this.issueTokenPair(user);
     }
 
-    throw new BadRequestException('Either oauth_token or dev_username must be provided');
+    throw new BadRequestException(
+      'Either oauth_token, email/password, or dev_username must be provided',
+    );
+  }
+
+  private async loginWithDevAdminBypass(
+    rawEmail?: string,
+    rawPassword?: string,
+  ): Promise<AuthTokensResponse> {
+    // Triple-Lock Local Guard:
+    // 1. Strictly NODE_ENV === 'development'
+    // 2. Both DEV_ADMIN_EMAIL and DEV_ADMIN_PASSWORD configured non-empty
+    // 3. Constant-time SHA-256 digest comparison for email and password
+    const nodeEnv = this.configService.get('NODE_ENV', { infer: true });
+    if (nodeEnv !== 'development') {
+      throw new UnauthorizedException('Invalid credentials');
+    }
+
+    const configuredEmail = (this.configService.get('DEV_ADMIN_EMAIL', { infer: true }) ?? '')
+      .trim()
+      .toLowerCase();
+    const configuredPassword =
+      this.configService.get('DEV_ADMIN_PASSWORD', { infer: true }) ?? '';
+
+    if (configuredEmail.length === 0 || configuredPassword.length === 0) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
+
+    const normalizedEmail = (rawEmail ?? '').trim().toLowerCase();
+    const providedPassword = rawPassword ?? '';
+
+    if (normalizedEmail.length === 0 || providedPassword.length === 0) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
+
+    const emailMatches = this.constantTimeStringEqual(normalizedEmail, configuredEmail);
+    const passwordMatches = this.constantTimeStringEqual(providedPassword, configuredPassword);
+
+    if (!emailMatches || !passwordMatches) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
+
+    const adminUser = await this.resolveSingleDevAdminUser(configuredEmail);
+    return this.issueTokenPair(adminUser);
+  }
+
+  private constantTimeStringEqual(left: string, right: string): boolean {
+    const leftDigest = createHash('sha256').update(left, 'utf8').digest();
+    const rightDigest = createHash('sha256').update(right, 'utf8').digest();
+    return timingSafeEqual(leftDigest, rightDigest);
+  }
+
+  private async resolveSingleDevAdminUser(adminEmail: string): Promise<User> {
+    const testAdminGithubId = (
+      this.configService.get('TEST_ADMIN_GITHUB_ID', { infer: true }) ?? ''
+    ).trim();
+
+    if (testAdminGithubId.length > 0) {
+      const configuredAdmin = await this.prismaService.user.findUnique({
+        where: { githubId: testAdminGithubId },
+      });
+      if (configuredAdmin && configuredAdmin.role === Role.ADMIN) {
+        return configuredAdmin;
+      }
+    }
+
+    const existingAdmin = await this.prismaService.user.findFirst({
+      where: { role: Role.ADMIN },
+      orderBy: { createdAt: 'asc' },
+    });
+
+    if (existingAdmin) {
+      return existingAdmin;
+    }
+
+    const githubId = testAdminGithubId || `dev-admin:${adminEmail}`;
+    const username = adminEmail.split('@')[0]?.trim() || 'dev_admin';
+
+    return this.prismaService.user.create({
+      data: {
+        githubId,
+        username,
+        email: adminEmail,
+        role: Role.ADMIN,
+      },
+    });
   }
 
   async refresh(refreshToken: string): Promise<AuthTokensResponse> {

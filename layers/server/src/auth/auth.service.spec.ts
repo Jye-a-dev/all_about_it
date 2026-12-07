@@ -160,4 +160,111 @@ describe('AuthService', () => {
     expect(profile.id).toBe(mockUser.id);
     expect(profile).not.toHaveProperty('githubAccessTokenEncrypted');
   });
+
+  it('issues valid ADMIN JWT pair in development without creating duplicate admin users', async () => {
+    const existingAdmin: User = {
+      ...mockUser,
+      id: '22222222-2222-4222-8222-222222222222',
+      githubId: 'admin-gh-1',
+      username: 'root-admin',
+      email: 'admin@allaboutit.local',
+      role: Role.ADMIN,
+    };
+
+    const findUnique = vi.fn().mockResolvedValue(existingAdmin);
+    const findFirst = vi.fn();
+    const create = vi.fn();
+
+    const prismaService = {
+      user: { findUnique, findFirst, create },
+    } as unknown as PrismaService;
+
+    const configService = {
+      get: vi.fn((key: keyof EnvConfig) => {
+        if (key === 'JWT_SECRET') return jwtSecret;
+        if (key === 'JWT_EXPIRES_IN') return '7d';
+        if (key === 'NODE_ENV') return 'development';
+        if (key === 'DEV_ADMIN_EMAIL') return 'admin@allaboutit.local';
+        if (key === 'DEV_ADMIN_PASSWORD') return 'local-dev-pass-123';
+        if (key === 'TEST_ADMIN_GITHUB_ID') return 'admin-gh-1';
+        return '';
+      }),
+    } as unknown as ConfigService<EnvConfig, true>;
+
+    const devAuthService = new AuthService(
+      prismaService,
+      {} as RedisService,
+      jwtService,
+      configService,
+      {} as TokenCryptoService,
+    );
+
+    const result = await devAuthService.login({
+      email: '  ADMIN@AllAboutIT.local ',
+      password: 'local-dev-pass-123',
+    });
+
+    expect(result.user.role).toBe(Role.ADMIN);
+    expect(result.user.id).toBe(existingAdmin.id);
+    expect(create).not.toHaveBeenCalled();
+
+    const decoded = await jwtService.verifyAsync<JwtPayload>(result.accessToken, {
+      secret: jwtSecret,
+    });
+    expect(decoded.sub).toBe(existingAdmin.id);
+    expect(decoded.role).toBe(Role.ADMIN);
+    expect(decoded.type).toBe('access');
+  });
+
+  it('rejects dev admin bypass with 401 on wrong password or non-development NODE_ENV', async () => {
+    const devConfigService = {
+      get: vi.fn((key: keyof EnvConfig) => {
+        if (key === 'NODE_ENV') return 'development';
+        if (key === 'DEV_ADMIN_EMAIL') return 'admin@allaboutit.local';
+        if (key === 'DEV_ADMIN_PASSWORD') return 'local-dev-pass-123';
+        return '';
+      }),
+    } as unknown as ConfigService<EnvConfig, true>;
+
+    const devAuthService = new AuthService(
+      {} as PrismaService,
+      {} as RedisService,
+      jwtService,
+      devConfigService,
+      {} as TokenCryptoService,
+    );
+
+    await expect(
+      devAuthService.login({
+        email: 'admin@allaboutit.local',
+        password: 'wrong-password',
+      }),
+    ).rejects.toThrow(UnauthorizedException);
+
+    for (const nonDevEnv of ['production', 'test', 'staging', ''] as const) {
+      const nonDevConfigService = {
+        get: vi.fn((key: keyof EnvConfig) => {
+          if (key === 'NODE_ENV') return nonDevEnv;
+          if (key === 'DEV_ADMIN_EMAIL') return 'admin@allaboutit.local';
+          if (key === 'DEV_ADMIN_PASSWORD') return 'local-dev-pass-123';
+          return '';
+        }),
+      } as unknown as ConfigService<EnvConfig, true>;
+
+      const nonDevAuthService = new AuthService(
+        {} as PrismaService,
+        {} as RedisService,
+        jwtService,
+        nonDevConfigService,
+        {} as TokenCryptoService,
+      );
+
+      await expect(
+        nonDevAuthService.login({
+          email: 'admin@allaboutit.local',
+          password: 'local-dev-pass-123',
+        }),
+      ).rejects.toThrow(UnauthorizedException);
+    }
+  });
 });

@@ -111,4 +111,57 @@ describe('validateEnv', () => {
       }),
     ).toThrow(/EMBEDDING_CHUNK_OVERLAP/);
   });
+
+  it('allows production startup when DEV_ADMIN_EMAIL and DEV_ADMIN_PASSWORD are absent', () => {
+    const prodParsed = validateEnv({
+      ...baseValidEnv,
+      NODE_ENV: 'production',
+      JWT_SECRET: 'a'.repeat(32),
+      GITHUB_CLIENT_ID: 'gh-client-id',
+      GITHUB_CLIENT_SECRET: 'gh-client-secret',
+      TOKEN_ENCRYPTION_KEY: 'b'.repeat(64),
+      GOOGLE_SERVICE_ACCOUNT_JSON_BASE64: 'e30=',
+      GOOGLE_DRIVE_ROOT_FOLDER_ID: 'root-folder-id',
+      EMBEDDING_API_KEY: 'prod-embed-key',
+    });
+
+    expect(prodParsed.NODE_ENV).toBe('production');
+    expect(prodParsed.DEV_ADMIN_EMAIL).toBe('');
+    expect(prodParsed.DEV_ADMIN_PASSWORD).toBe('');
+  });
+
+  it('fails fast in production when DEV_ADMIN_EMAIL or DEV_ADMIN_PASSWORD is set without leaking password', () => {
+    const secretPassword = 'super_secret_dev_admin_password_123';
+    const baseProdEnv = {
+      ...baseValidEnv,
+      NODE_ENV: 'production',
+      JWT_SECRET: 'a'.repeat(32),
+      GITHUB_CLIENT_ID: 'gh-client-id',
+      GITHUB_CLIENT_SECRET: 'gh-client-secret',
+      TOKEN_ENCRYPTION_KEY: 'b'.repeat(64),
+      GOOGLE_SERVICE_ACCOUNT_JSON_BASE64: 'e30=',
+      GOOGLE_DRIVE_ROOT_FOLDER_ID: 'root-folder-id',
+      EMBEDDING_API_KEY: 'prod-embed-key',
+    };
+
+    expect(() =>
+      validateEnv({
+        ...baseProdEnv,
+        DEV_ADMIN_EMAIL: 'admin@allaboutit.local',
+      }),
+    ).toThrow(/DEV_ADMIN_EMAIL/);
+
+    try {
+      validateEnv({
+        ...baseProdEnv,
+        DEV_ADMIN_EMAIL: 'admin@allaboutit.local',
+        DEV_ADMIN_PASSWORD: secretPassword,
+      });
+      expect.unreachable('Expected validateEnv to fail fast in production');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      expect(message).toContain('DEV_ADMIN_PASSWORD');
+      expect(message).not.toContain(secretPassword);
+    }
+  });
 });
