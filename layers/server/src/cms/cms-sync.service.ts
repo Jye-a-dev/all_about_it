@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { InjectQueue } from '@nestjs/bullmq';
-import { Injectable, Logger, Optional, type OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, Optional, type OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma, SyncSource, SyncStatus, TemplateStatus } from '@prisma/client';
 import type { Queue } from 'bullmq';
@@ -334,20 +334,73 @@ export class CmsSyncService implements OnModuleInit {
     };
   }
 
-  async getRecentSyncLogs(limit = 20) {
-    const safeLimit = Math.min(Math.max(1, limit), 100);
-    return this.prisma.syncLog.findMany({
-      orderBy: { createdAt: 'desc' },
-      take: safeLimit,
+  async getSyncLogs(query: {
+    page?: number;
+    limit?: number;
+    source?: SyncSource;
+    status?: SyncStatus;
+  } = {}) {
+    const page = Math.max(1, query.page ?? 1);
+    const limit = Math.min(Math.max(1, query.limit ?? 20), 100);
+    const skip = (page - 1) * limit;
+
+    const where: Prisma.SyncLogWhereInput = {};
+    if (query.source) {
+      where.source = query.source;
+    }
+    if (query.status) {
+      where.status = query.status;
+    }
+
+    const include = {
+      triggeredBy: {
+        select: { id: true, username: true, avatarUrl: true },
+      },
+      snapshot: {
+        select: { id: true, versionHash: true, isActive: true },
+      },
+    } as const;
+
+    const [items, total] = await Promise.all([
+      this.prisma.syncLog.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: limit,
+        include,
+      }),
+      this.prisma.syncLog.count({ where }),
+    ]);
+
+    return {
+      items,
+      meta: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    };
+  }
+
+  async getSyncLogById(id: string) {
+    const log = await this.prisma.syncLog.findUnique({
+      where: { id },
       include: {
         triggeredBy: {
-          select: { id: true, username: true, role: true },
+          select: { id: true, username: true, avatarUrl: true },
         },
         snapshot: {
           select: { id: true, versionHash: true, isActive: true },
         },
       },
     });
+
+    if (!log) {
+      throw new NotFoundException(`Sync log "${id}" not found`);
+    }
+
+    return log;
   }
 
   private computeVersionHash(payload: ValidatedRegistryPayload): string {

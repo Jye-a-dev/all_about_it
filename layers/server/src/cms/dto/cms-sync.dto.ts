@@ -1,5 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
+import { SyncSource, SyncStatus } from '@prisma/client';
+import { Type } from 'class-transformer';
+import { IsBoolean, IsEnum, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import type { DriveSyncStats, SyncSourceScope } from '../cms.types.js';
 
 export class TriggerSyncDto {
@@ -83,4 +85,31 @@ export class AsyncSyncAcceptedDto {
 
   @ApiProperty()
   queue!: string;
+}
+
+export class QuerySyncLogsDto {
+  @ApiPropertyOptional({ description: 'Page number (1-indexed)', default: 1, minimum: 1 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number;
+
+  @ApiPropertyOptional({ description: 'Items per page (max 100)', default: 20, minimum: 1, maximum: 100 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number;
+
+  @ApiPropertyOptional({ description: 'Filter by sync source', enum: SyncSource })
+  @IsOptional()
+  @IsEnum(SyncSource)
+  source?: SyncSource;
+
+  @ApiPropertyOptional({ description: 'Filter by sync status', enum: SyncStatus })
+  @IsOptional()
+  @IsEnum(SyncStatus)
+  status?: SyncStatus;
 }
