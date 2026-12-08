@@ -75,6 +75,7 @@ export const envSchema = z
     APP_URL: z.string().url().default('http://localhost:3000'),
     API_PREFIX: z.string().trim().min(1).default('api'),
     SWAGGER_PATH: z.string().trim().min(1).default('docs'),
+    ENABLE_SWAGGER: z.enum(['true', 'false']).optional(),
     CORS_ALLOWED_ORIGINS: z
       .string()
       .trim()
@@ -265,8 +266,12 @@ export const envSchema = z
     }
   });
 
-export type EnvConfig = Omit<z.infer<typeof envSchema>, 'CMS_SYNC_CRON_ENABLED'> & {
+export type EnvConfig = Omit<
+  z.infer<typeof envSchema>,
+  'CMS_SYNC_CRON_ENABLED' | 'ENABLE_SWAGGER'
+> & {
   CMS_SYNC_CRON_ENABLED: boolean;
+  ENABLE_SWAGGER: boolean;
 };
 
 export function validateEnv(config: Record<string, unknown>): EnvConfig {
@@ -285,8 +290,14 @@ export function validateEnv(config: Record<string, unknown>): EnvConfig {
       ? parsed.data.CMS_SYNC_CRON_ENABLED === 'true'
       : parsed.data.NODE_ENV === 'production';
 
+  const swaggerEnabled =
+    parsed.data.ENABLE_SWAGGER !== undefined
+      ? parsed.data.ENABLE_SWAGGER === 'true'
+      : parsed.data.NODE_ENV !== 'production';
+
   return {
     ...parsed.data,
     CMS_SYNC_CRON_ENABLED: cronEnabled,
+    ENABLE_SWAGGER: swaggerEnabled,
   };
 }

@@ -164,4 +164,24 @@ describe('validateEnv', () => {
       expect(message).not.toContain(secretPassword);
     }
   });
+
+  it('disables Swagger by default in production unless ENABLE_SWAGGER=true', () => {
+    const devParsed = validateEnv(baseValidEnv);
+    expect(devParsed.ENABLE_SWAGGER).toBe(true);
+
+    const prodBase = {
+      ...baseValidEnv,
+      NODE_ENV: 'production',
+      JWT_SECRET: 'a'.repeat(32),
+      GITHUB_CLIENT_ID: 'gh-client-id',
+      GITHUB_CLIENT_SECRET: 'gh-client-secret',
+      TOKEN_ENCRYPTION_KEY: 'b'.repeat(64),
+      GOOGLE_SERVICE_ACCOUNT_JSON_BASE64: 'e30=',
+      GOOGLE_DRIVE_ROOT_FOLDER_ID: 'root-folder-id',
+      EMBEDDING_API_KEY: 'prod-embed-key',
+    };
+
+    expect(validateEnv(prodBase).ENABLE_SWAGGER).toBe(false);
+    expect(validateEnv({ ...prodBase, ENABLE_SWAGGER: 'true' }).ENABLE_SWAGGER).toBe(true);
+  });
 });

@@ -4,10 +4,11 @@ import { ConfigService } from '@nestjs/config';
 import type { ConnectionOptions, Queue } from 'bullmq';
 import { CmsModule } from '../cms/cms.module.js';
 import type { EnvConfig } from '../config/env.validation.js';
+import { extractRedisErrorReason } from '../redis/redis.service.js';
 import { CmsSyncProcessor } from './cms-sync.processor.js';
 import { CMS_SYNC_QUEUE } from './queue.constants.js';
 
-function buildBullConnection(redisUrl: string): ConnectionOptions {
+function buildBullConnection(redisUrl: string, isProduction: boolean): ConnectionOptions {
   const parsed = new URL(redisUrl);
   const dbPath = parsed.pathname.replace('/', '');
   const db = dbPath ? Number.parseInt(dbPath, 10) : 0;
@@ -18,9 +19,12 @@ function buildBullConnection(redisUrl: string): ConnectionOptions {
     ...(parsed.username ? { username: decodeURIComponent(parsed.username) } : {}),
     ...(parsed.password ? { password: decodeURIComponent(parsed.password) } : {}),
     db: Number.isNaN(db) ? 0 : db,
+    family: 4,
     maxRetriesPerRequest: null,
+    enableReadyCheck: false,
     enableOfflineQueue: false,
-    retryStrategy: (times: number) => Math.min(times * 1000, 15000),
+    retryStrategy: (times: number) =>
+      isProduction ? Math.min(times * 1000, 15000) : Math.min(times * 5000, 30000),
     ...(parsed.protocol === 'rediss:' ? { tls: { rejectUnauthorized: true } } : {}),
   };
 }
@@ -31,8 +35,14 @@ function buildBullConnection(redisUrl: string): ConnectionOptions {
       inject: [ConfigService],
       useFactory: (configService: ConfigService<EnvConfig, true>) => {
         const redisUrl = configService.get('REDIS_URL', { infer: true });
+        const nodeEnv =
+          configService.get('NODE_ENV', { infer: true }) ??
+          process.env.NODE_ENV ??
+          'development';
+        const isProduction = nodeEnv === 'production';
+
         return {
-          connection: buildBullConnection(redisUrl),
+          connection: buildBullConnection(redisUrl, isProduction),
           defaultJobOptions: {
             removeOnComplete: 100,
             removeOnFail: 500,
@@ -56,16 +66,28 @@ function buildBullConnection(redisUrl: string): ConnectionOptions {
 export class QueueModule implements OnModuleInit {
   private readonly logger = new Logger(QueueModule.name);
   private hasLoggedQueueError = false;
+  private isQueueListenerAttached = false;
 
-  constructor(@InjectQueue(CMS_SYNC_QUEUE) private readonly cmsSyncQueue: Queue) {}
+  constructor(@InjectQueue(CMS_SYNC_QUEUE) private readonly cmsSyncQueue: Queue) {
+    this.attachQueueListeners();
+  }
 
   onModuleInit(): void {
-    this.cmsSyncQueue.on('error', (error: Error) => {
+    this.attachQueueListeners();
+  }
+
+  private attachQueueListeners(): void {
+    if (this.isQueueListenerAttached) {
+      return;
+    }
+    this.isQueueListenerAttached = true;
+
+    this.cmsSyncQueue.on('error', (error: unknown) => {
       if (this.hasLoggedQueueError) {
         return;
       }
       this.hasLoggedQueueError = true;
-      const reason = error.message || error.name || 'connection error';
+      const reason = extractRedisErrorReason(error);
       this.logger.warn(`BullMQ queue "${CMS_SYNC_QUEUE}" unavailable (${reason}).`);
     });
   }

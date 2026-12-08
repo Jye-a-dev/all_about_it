@@ -1,6 +1,7 @@
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
+import { json, urlencoded } from 'express';
 import helmet from 'helmet';
 import { Logger as PinoLogger } from 'nestjs-pino';
 import { AppModule, ObserveInstrument } from './app.module.js';
@@ -11,9 +12,13 @@ import type { EnvConfig } from './config/env.validation.js';
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule, {
+    bodyParser: false,
     instrument: ObserveInstrument,
     logger: ['error', 'warn'],
   });
+
+  app.use(json({ limit: '1mb' }));
+  app.use(urlencoded({ extended: true, limit: '1mb' }));
 
   const configService = app.get(ConfigService<EnvConfig, true>);
   const nodeEnv = configService.get('NODE_ENV', { infer: true });
@@ -21,6 +26,7 @@ async function bootstrap(): Promise<void> {
   const appUrl = configService.get('APP_URL', { infer: true });
   const apiPrefix = configService.get('API_PREFIX', { infer: true });
   const swaggerPath = configService.get('SWAGGER_PATH', { infer: true });
+  const enableSwagger = configService.get('ENABLE_SWAGGER', { infer: true });
   const corsAllowedOrigins = configService.get('CORS_ALLOWED_ORIGINS', { infer: true });
 
   app.use(helmet());
@@ -43,12 +49,19 @@ async function bootstrap(): Promise<void> {
   app.useGlobalFilters(new HttpExceptionFilter());
   app.useGlobalInterceptors(new TransformInterceptor());
 
-  setupSwagger(app, swaggerPath, nodeEnv);
+  if (enableSwagger) {
+    setupSwagger(app, swaggerPath, nodeEnv);
+  }
 
   await app.listen(port, '0.0.0.0');
   app.useLogger(app.get(PinoLogger));
 
-  Logger.log(`Server: ${appUrl}/${apiPrefix} | Swagger: ${appUrl}/${swaggerPath}`, 'Bootstrap');
+  Logger.log(
+    enableSwagger
+      ? `Server: ${appUrl}/${apiPrefix} | Swagger: ${appUrl}/${swaggerPath}`
+      : `Server: ${appUrl}/${apiPrefix} | Swagger: disabled`,
+    'Bootstrap',
+  );
 }
 
 await bootstrap();

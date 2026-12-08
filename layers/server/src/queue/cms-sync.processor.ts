@@ -1,7 +1,8 @@
-import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
-import { Inject, Logger, Optional, forwardRef } from '@nestjs/common';
+import { Processor, WorkerHost } from '@nestjs/bullmq';
+import { Inject, Logger, type OnModuleInit, Optional, forwardRef } from '@nestjs/common';
 import type { Job } from 'bullmq';
 import { CmsSyncService } from '../cms/cms-sync.service.js';
+import { extractRedisErrorReason } from '../redis/redis.service.js';
 import {
   CMS_SYNC_QUEUE,
   type CmsSyncJobData,
@@ -10,7 +11,7 @@ import {
 } from './queue.constants.js';
 
 @Processor(CMS_SYNC_QUEUE)
-export class CmsSyncProcessor extends WorkerHost {
+export class CmsSyncProcessor extends WorkerHost implements OnModuleInit {
   private readonly logger = new Logger(CmsSyncProcessor.name);
   private hasLoggedWorkerError = false;
 
@@ -22,22 +23,26 @@ export class CmsSyncProcessor extends WorkerHost {
     super();
   }
 
-  @OnWorkerEvent('error')
-  onWorkerError(error: Error): void {
-    if (this.hasLoggedWorkerError) {
-      return;
-    }
-    this.hasLoggedWorkerError = true;
-    const reason = error.message || error.name || 'connection error';
-    this.logger.warn(`BullMQ worker "${CMS_SYNC_QUEUE}" unavailable (${reason}).`);
-  }
+  onModuleInit(): void {
+    try {
+      this.worker.on('error', (error: unknown) => {
+        if (this.hasLoggedWorkerError) {
+          return;
+        }
+        this.hasLoggedWorkerError = true;
+        const reason = extractRedisErrorReason(error);
+        this.logger.warn(`BullMQ worker "${CMS_SYNC_QUEUE}" unavailable (${reason}).`);
+      });
 
-  @OnWorkerEvent('ready')
-  onWorkerReady(): void {
-    if (this.hasLoggedWorkerError) {
-      this.logger.log(`BullMQ worker "${CMS_SYNC_QUEUE}" connected`);
+      this.worker.on('ready', () => {
+        if (this.hasLoggedWorkerError) {
+          this.logger.log(`BullMQ worker "${CMS_SYNC_QUEUE}" connected`);
+        }
+        this.hasLoggedWorkerError = false;
+      });
+    } catch {
+      // Worker is not initialized in standalone unit tests.
     }
-    this.hasLoggedWorkerError = false;
   }
 
   async process(

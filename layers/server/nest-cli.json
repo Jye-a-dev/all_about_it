@@ -4,7 +4,12 @@
   "sourceRoot": "src",
   "compilerOptions": {
     "deleteOutDir": true,
-    "builder": "swc",
+    "builder": {
+      "type": "swc",
+      "options": {
+        "ignore": ["src/metadata.ts"]
+      }
+    },
     "typeCheck": true,
     "plugins": ["@nestjs/swagger/plugin"]
   }

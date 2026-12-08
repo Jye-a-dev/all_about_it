@@ -1,6 +1,13 @@
 import { createHash } from 'node:crypto';
 import { InjectQueue } from '@nestjs/bullmq';
-import { Injectable, Logger, NotFoundException, Optional, type OnModuleInit } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+  ServiceUnavailableException,
+  type OnModuleInit,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma, SyncSource, SyncStatus, TemplateStatus } from '@prisma/client';
 import type { Queue } from 'bullmq';
@@ -8,7 +15,7 @@ import type { EnvConfig } from '../config/env.validation.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CMS_SYNC_QUEUE, type CmsSyncJobData } from '../queue/queue.constants.js';
 import { REDIS_CACHE_KEYS } from '../redis/redis.constants.js';
-import { RedisService } from '../redis/redis.service.js';
+import { RedisService, extractRedisErrorReason } from '../redis/redis.service.js';
 import { CmsValidationException, CmsValidatorService } from './cms-validator.service.js';
 import type {
   CmsSourceOverrides,
@@ -85,22 +92,39 @@ export class CmsSyncService implements OnModuleInit {
     overrides: CmsSourceOverrides = {},
     source: SyncSourceScope = 'all',
   ): Promise<AsyncSyncResult> {
+    if (typeof this.redisService?.ping === 'function') {
+      const redisHealth = await this.redisService.ping();
+      if (!redisHealth.ok) {
+        throw new ServiceUnavailableException(
+          'Redis queue is unavailable. Async CMS sync requires an active Redis connection.',
+        );
+      }
+    }
+
     const jobName = source === 'drive' ? 'sync-drive' : 'sync-sheets';
-    const job = await this.cmsSyncQueue.add(jobName, {
-      triggeredBy: triggeredById,
-      timestamp: new Date().toISOString(),
-      payload: {
-        source,
-        ...(overrides.frameworkSheetId ? { frameworkSheetId: overrides.frameworkSheetId } : {}),
-        ...(overrides.knowledgeFolderId ? { knowledgeFolderId: overrides.knowledgeFolderId } : {}),
-        ...(overrides.progLangFolderId ? { progLangFolderId: overrides.progLangFolderId } : {}),
-      },
-    });
-    return {
-      queued: true,
-      jobId: String(job.id ?? 'unknown'),
-      queue: CMS_SYNC_QUEUE,
-    };
+    try {
+      const job = await this.cmsSyncQueue.add(jobName, {
+        triggeredBy: triggeredById,
+        timestamp: new Date().toISOString(),
+        payload: {
+          source,
+          ...(overrides.frameworkSheetId ? { frameworkSheetId: overrides.frameworkSheetId } : {}),
+          ...(overrides.knowledgeFolderId ? { knowledgeFolderId: overrides.knowledgeFolderId } : {}),
+          ...(overrides.progLangFolderId ? { progLangFolderId: overrides.progLangFolderId } : {}),
+        },
+      });
+      return {
+        queued: true,
+        jobId: String(job.id ?? 'unknown'),
+        queue: CMS_SYNC_QUEUE,
+      };
+    } catch (error) {
+      const reason = extractRedisErrorReason(error);
+      this.logger.warn(`Failed to enqueue async CMS sync job (${reason}).`);
+      throw new ServiceUnavailableException(
+        'Redis queue is unavailable. Async CMS sync requires an active Redis connection.',
+      );
+    }
   }
 
   async syncAll(options: SyncExecutionOptions = {}): Promise<SyncExecutionResult> {

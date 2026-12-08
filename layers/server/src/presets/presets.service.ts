@@ -10,7 +10,11 @@ import { assertOwnership } from '../auth/helpers/ownership.helper.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { VALID_STACK_LAYERS } from '../stacks/stacks.constants.js';
 import type { CreatePresetDto, QueryPresetsDto, UpdatePresetDto } from './dto/presets.dto.js';
-import { LOCKED_ENV_PORTS, RESERVED_LAYER_ENV_VARS } from './presets.constants.js';
+import {
+  DANGEROUS_ENV_KEYS,
+  LOCKED_ENV_PORTS,
+  RESERVED_LAYER_ENV_VARS,
+} from './presets.constants.js';
 
 const VALID_LAYER_SET = new Set<string>(VALID_STACK_LAYERS);
 
@@ -210,6 +214,16 @@ export class PresetsService {
   }
 
   private validateGeneratedEnv(rawEnv: string): string {
+    if (rawEnv.includes('\0')) {
+      throw new BadRequestException('generatedEnv must not contain null bytes');
+    }
+
+    if (/\$\(/.test(rawEnv) || rawEnv.includes('`')) {
+      throw new BadRequestException(
+        'generatedEnv must not contain command substitution ($(...) or backticks)',
+      );
+    }
+
     const lines = rawEnv.split(/\r?\n/);
     for (const line of lines) {
       const trimmed = line.trim();
@@ -222,7 +236,14 @@ export class PresetsService {
         continue;
       }
 
-      const key = trimmed.slice(0, eqIndex).trim();
+      const rawKey = trimmed.slice(0, eqIndex).trim();
+      const key = rawKey.replace(/^export\s+/i, '').trim();
+      if (DANGEROUS_ENV_KEYS.has(key.toUpperCase())) {
+        throw new BadRequestException(
+          `generatedEnv contains forbidden execution variable "${key}"`,
+        );
+      }
+
       const value = trimmed.slice(eqIndex + 1).trim();
 
       const lockedPort = LOCKED_ENV_PORTS[key];
