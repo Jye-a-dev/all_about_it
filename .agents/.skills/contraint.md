@@ -60,4 +60,12 @@ Danh mục các điều cấm tuyệt đối áp dụng bắt buộc trên toàn
 5. **Zero Reverse Write to CMS:** NEVER write/update/delete data on Google Sheets `Framework` or Google Drive (`Knowledge`, `Programming_Language`). Sync is strictly 1-way `readonly`.
 6. **Mandatory Framework-Template Cloning (No Manual Scaffolding):** NEVER scaffold or write stub/boilerplate code from scratch for `cl_user`, `cl_admin`, `server`, `ai`, or `cli`. Every app layer MUST be `git clone`d from its designated `*_Template` repository in the `Framework` table, strip its inner `.git` directory, and only edit integration wiring (`.env`, ports, business logic).
 7. **Strict Task-Scope Discipline:** NEVER create database schemas, DB/Redis containers, or business logic ahead of its assigned task ID (e.g., no Prisma/PostgreSQL/Redis in `T-001`, which is strictly `T-002`+).
+8. **Zero Auto-Seeding of Users or Dummy Data (`Cấm tự ý seed dữ liệu/user`):**
+   - **NEVER** tự động seed tài khoản user giả, dữ liệu `tech_stacks`, `skill_nodes` hay `presets` mẫu khi khởi động server, chạy migration hoặc chạy script mặc định.
+   - Dữ liệu hệ thống (`tech_stacks`, `skill_nodes`, `knowledge_chunks`) chỉ được nạp thông qua luồng đồng bộ chính thức 1 chiều từ Google Sheets/Drive (`POST /api/v1/admin/sync`).
+   - Không tạo thêm các tài khoản test rác (`manual_admin`, `manual_tester`, `test_user_*`, `seed_*`) trong PostgreSQL.
+9. **Single-Admin Test Account Policy (`Quy ước kiểm thử 1 tài khoản Admin duy nhất`):**
+   - Mọi kịch bản kiểm thử tích hợp (Integration/E2E) hoặc manual test trên Database thật chỉ được sử dụng **1 tài khoản Admin cố định duy nhất** của hệ thống (xác định qua biến môi trường `TEST_ADMIN_GITHUB_ID`, mặc định khớp với tài khoản Admin chính duy nhất trong bảng `users`).
+   - Nếu bài test cần kiểm tra phân quyền từ chối (`401 Unauthorized` / `403 Forbidden`), phải kiểm thử bằng **token rỗng/không hợp lệ** hoặc **mock unit test** trên Guard, tuyệt đối không insert thêm user `MEMBER` hay `ADMIN` phụ vào PostgreSQL thật.
+   - Mọi bản ghi nghiệp vụ phát sinh trong quá trình test (`sync_logs`, `knowledge_chunks`, `registry_snapshots` tạm) phải được dọn sạch (rollback/cleanup) ngay sau khi test kết thúc, chỉ giữ lại nguyên vẹn **1 tài khoản Admin duy nhất**.
 
