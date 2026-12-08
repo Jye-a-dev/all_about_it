@@ -84,6 +84,14 @@
         ],
         "T-008_ai_copilot": ["AI_SERVICE_URL", "AI_DAILY_QUOTA_MEMBER"]
       }
+    },
+    "client": {
+      "required": [
+        "CL_USER_PORT",
+        "NEXT_PUBLIC_API_BASE_URL",
+        "SERVER_INTERNAL_URL"
+      ],
+      "optional_until_feature": {}
     }
   }
 }
