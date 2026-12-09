@@ -75,6 +75,7 @@ export class AuthController {
   }
 
   @Public()
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @Post('github/device/poll')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Poll GitHub Device Flow and issue JWT pair upon authorization' })
@@ -112,6 +113,7 @@ export class AuthController {
     return this.authService.refresh(dto.refreshToken);
   }
 
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @Post('logout')
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth('access-token')

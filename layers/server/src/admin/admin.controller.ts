@@ -16,6 +16,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { Role } from '@prisma/client';
+import { Throttle } from '@nestjs/throttler';
 import type { AuthenticatedUser } from '../auth/auth.types.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
@@ -53,6 +54,7 @@ export class AdminController {
     return this.adminService.getUserById(id);
   }
 
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @Patch('users/:id/role')
   @ApiOperation({ summary: 'Update user role with anti-self-lockout protection (Admin only)' })
   @ApiParam({ name: 'id', type: String, format: 'uuid' })

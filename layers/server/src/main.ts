@@ -14,8 +14,9 @@ async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule, {
     bodyParser: false,
     instrument: ObserveInstrument,
-    logger: ['error', 'warn'],
+    bufferLogs: true,
   });
+  app.useLogger(app.get(PinoLogger));
 
   app.use(json({ limit: '1mb' }));
   app.use(urlencoded({ extended: true, limit: '1mb' }));
@@ -54,7 +55,6 @@ async function bootstrap(): Promise<void> {
   }
 
   await app.listen(port, '0.0.0.0');
-  app.useLogger(app.get(PinoLogger));
 
   Logger.log(
     enableSwagger

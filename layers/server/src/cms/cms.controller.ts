@@ -18,6 +18,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { Role } from '@prisma/client';
+import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import type { AuthenticatedUser } from '../auth/auth.types.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
@@ -64,6 +65,7 @@ async function executeSyncTrigger(
 export class CmsController {
   constructor(private readonly cmsSyncService: CmsSyncService) {}
 
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Post()
   @ApiOperation({
     summary: 'Trigger 1-way readonly Google Sheets Framework & Drive CMS sync (Admin only)',
@@ -115,6 +117,7 @@ export class CmsController {
 export class SyncTriggerController {
   constructor(private readonly cmsSyncService: CmsSyncService) {}
 
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Post('trigger')
   @ApiOperation({
     summary: 'Trigger 1-way readonly CMS sync (API_Endpoints alias for POST /api/v1/admin/sync)',

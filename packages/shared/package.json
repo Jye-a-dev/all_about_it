@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./index.ts",
+    "./observability": "./observability.ts",
     "./env-contract.json": "./env-contract.json"
   }
 }
