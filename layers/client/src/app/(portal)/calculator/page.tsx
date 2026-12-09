@@ -1,0 +1,382 @@
+"use client";
+
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useSearchParams } from "next/navigation";
+import { AlertCircle, Calculator, RefreshCw } from "lucide-react";
+import { ArchitectureTopologyPreview } from "@/components/calculator/architecture-topology-preview";
+import { CalculatorConfigurator } from "@/components/calculator/calculator-configurator";
+import { CalculatorResults } from "@/components/calculator/calculator-results";
+import { GeneratedBlueprintPanel } from "@/components/calculator/generated-blueprint-panel";
+import { SavePresetModal } from "@/components/calculator/save-preset-modal";
+import { Button } from "@/components/ui/button";
+import { useDebounce } from "@/hooks/useDebounce";
+import {
+  estimateArchitecture,
+  fetchCalculatorCombinations,
+  fetchCalculatorRegistry,
+  fetchCalculatorStacks,
+} from "@/lib/calculator-api";
+import type {
+  CalculatorRegistryResponse,
+  CalculatorScale,
+  EstimateArchitectureResult,
+  TrafficTier,
+  ValidatedCombination,
+} from "@/types/calculator";
+import type { TechStackItem } from "@/types/skills";
+
+function CalculatorLoadingSkeleton() {
+  return (
+    <div
+      aria-label="Đang tải Calculator"
+      className="space-y-4"
+    >
+      <div className="h-44 w-full animate-pulse rounded-2xl border border-zinc-200 bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900" />
+      <div className="h-64 w-full animate-pulse rounded-2xl border border-zinc-200 bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900" />
+      <div className="h-48 w-full animate-pulse rounded-2xl border border-zinc-200 bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900" />
+    </div>
+  );
+}
+
+function CalculatorWorkspace() {
+  const searchParams = useSearchParams();
+  const initialStackSlug = searchParams.get("stack")?.trim().toLowerCase() ?? "";
+
+  const [registry, setRegistry] = useState<CalculatorRegistryResponse | null>(
+    null
+  );
+  const [stacks, setStacks] = useState<TechStackItem[]>([]);
+  const [combinations, setCombinations] = useState<ValidatedCombination[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const [scale, setScale] = useState<CalculatorScale>("Solo");
+  const [trafficTier, setTrafficTier] = useState<TrafficTier>("low");
+  const [field, setField] = useState("");
+  const [domain, setDomain] = useState("");
+  const [selectedByLayer, setSelectedByLayer] = useState<
+    Record<string, TechStackItem | undefined>
+  >({});
+
+  const [estimate, setEstimate] = useState<EstimateArchitectureResult | null>(
+    null
+  );
+  const [settledEstimateKey, setSettledEstimateKey] = useState<string>("");
+  const [estimateError, setEstimateError] = useState<string | null>(null);
+
+  const prefilledSlugRef = useRef<string>("");
+
+  const applyInitialPayload = useCallback(
+    (
+      regData: CalculatorRegistryResponse,
+      stacksData: { items: TechStackItem[] },
+      combosData: ValidatedCombination[]
+    ) => {
+      setRegistry(regData);
+      setStacks(stacksData.items);
+      setCombinations(
+        combosData.length > 0 ? combosData : regData.combinations
+      );
+      if (
+        initialStackSlug &&
+        prefilledSlugRef.current !== initialStackSlug
+      ) {
+        const matched = stacksData.items.find(
+          (item) => item.slug.toLowerCase() === initialStackSlug
+        );
+        if (matched) {
+          prefilledSlugRef.current = initialStackSlug;
+          setSelectedByLayer((prev) => ({
+            ...prev,
+            [matched.layer.toLowerCase()]: matched,
+          }));
+        }
+      }
+      setLoadError(null);
+    },
+    [initialStackSlug]
+  );
+
+  const loadData = useCallback(async () => {
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const [regData, stacksData, combosData] = await Promise.all([
+        fetchCalculatorRegistry(),
+        fetchCalculatorStacks({ limit: 100 }),
+        fetchCalculatorCombinations(),
+      ]);
+      applyInitialPayload(regData, stacksData, combosData);
+    } catch (error) {
+      setLoadError(
+        error instanceof Error
+          ? error.message
+          : "Không thể tải dữ liệu Calculator từ Core API."
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  }, [applyInitialPayload]);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      fetchCalculatorRegistry(),
+      fetchCalculatorStacks({ limit: 100 }),
+      fetchCalculatorCombinations(),
+    ])
+      .then(([regData, stacksData, combosData]) => {
+        if (!active) return;
+        applyInitialPayload(regData, stacksData, combosData);
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setLoadError(
+          error instanceof Error
+            ? error.message
+            : "Không thể tải dữ liệu Calculator từ Core API."
+        );
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [applyInitialPayload]);
+
+  const selectedSlugs = useMemo(
+    () =>
+      Object.values(selectedByLayer)
+        .filter((item): item is TechStackItem => item !== undefined)
+        .map((item) => item.slug)
+        .sort(),
+    [selectedByLayer]
+  );
+
+  const estimateInput = useMemo(
+    () => ({
+      scale,
+      field: field.trim() || undefined,
+      domain: domain.trim() || undefined,
+      trafficTier,
+      stackSlugs: selectedSlugs,
+    }),
+    [scale, field, domain, trafficTier, selectedSlugs]
+  );
+
+  const debouncedEstimateInput = useDebounce(estimateInput, 150);
+  const debouncedEstimateKey = useMemo(
+    () => JSON.stringify(debouncedEstimateInput),
+    [debouncedEstimateInput]
+  );
+
+  const canEstimate =
+    !isLoading &&
+    !loadError &&
+    (stacks.length > 0 || combinations.length > 0);
+  const isEstimating =
+    canEstimate && settledEstimateKey !== debouncedEstimateKey;
+
+  useEffect(() => {
+    if (!canEstimate) return;
+
+    let active = true;
+    estimateArchitecture(debouncedEstimateInput)
+      .then((result) => {
+        if (!active) return;
+        setEstimate(result);
+        setEstimateError(null);
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setEstimateError(
+          error instanceof Error
+            ? error.message
+            : "Không thể ước lượng kiến trúc."
+        );
+      })
+      .finally(() => {
+        if (active) setSettledEstimateKey(debouncedEstimateKey);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [canEstimate, debouncedEstimateInput, debouncedEstimateKey]);
+
+  const handleAssignStack = useCallback(
+    (layer: string, stack: TechStackItem) => {
+      setSelectedByLayer((prev) => ({
+        ...prev,
+        [layer.toLowerCase()]: stack,
+      }));
+    },
+    []
+  );
+
+  const handleClearLayer = useCallback((layer: string) => {
+    setSelectedByLayer((prev) => {
+      const next = { ...prev };
+      delete next[layer.toLowerCase()];
+      return next;
+    });
+  }, []);
+
+  const handleApplyCombination = useCallback(
+    (combo: ValidatedCombination) => {
+      if (combo.field) setField(combo.field);
+
+      const haystack = `${combo.name} ${combo.formula ?? ""} ${combo.explain ?? ""}`.toLowerCase();
+      const matchedByLayer: Record<string, TechStackItem> = {};
+
+      for (const stack of stacks) {
+        const layerKey = stack.layer.toLowerCase();
+        if (matchedByLayer[layerKey]) continue;
+        if (
+          haystack.includes(stack.name.toLowerCase()) ||
+          haystack.includes(stack.slug.toLowerCase())
+        ) {
+          matchedByLayer[layerKey] = stack;
+        }
+      }
+
+      if (Object.keys(matchedByLayer).length > 0) {
+        setSelectedByLayer((prev) => ({ ...prev, ...matchedByLayer }));
+      }
+    },
+    [stacks]
+  );
+
+  const isEmptyDatabase =
+    !isLoading && !loadError && stacks.length === 0 && combinations.length === 0;
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
+      <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="space-y-2">
+          <div className="inline-flex items-center gap-2 rounded-full border border-zinc-200 bg-zinc-50 px-3 py-1 text-xs font-medium text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
+            <Calculator className="h-3.5 w-3.5" />
+            <span>SCR-03 · Visual Architecture Calculator &amp; Presets</span>
+          </div>
+          <h1 className="text-2xl font-bold tracking-tight text-zinc-950 sm:text-3xl dark:text-zinc-50">
+            Tính toán Kiến trúc 7 Tầng &amp; Lưu Preset
+          </h1>
+          <p className="max-w-3xl text-sm text-zinc-600 dark:text-zinc-400">
+            Chọn quy mô dự án, kéo thả TechStack vào từng tầng khóa cứng Port,
+            kiểm tra xung đột / cảnh báo over-engineering và xuất lệnh CLI.
+          </p>
+          {registry?.versionHash ? (
+            <p className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+              Registry Snapshot: {registry.versionHash.slice(0, 12)}
+            </p>
+          ) : null}
+        </div>
+
+        <SavePresetModal
+          scale={scale}
+          field={field}
+          domain={domain}
+          selectedByLayer={selectedByLayer}
+          estimate={estimate}
+        />
+      </header>
+
+      {isLoading ? (
+        <CalculatorLoadingSkeleton />
+      ) : loadError ? (
+        <div
+          role="alert"
+          className="rounded-2xl border border-red-200 bg-red-50 p-6 text-sm text-red-900 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200"
+        >
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
+              <div>
+                <p className="font-semibold">
+                  Không thể tải dữ liệu Calculator
+                </p>
+                <p className="mt-0.5 text-xs opacity-90">{loadError}</p>
+              </div>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void loadData()}
+              className="gap-1.5 self-start"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>Retry</span>
+            </Button>
+          </div>
+        </div>
+      ) : isEmptyDatabase ? (
+        <div className="rounded-2xl border border-dashed border-zinc-300 bg-zinc-50/70 p-8 text-center dark:border-zinc-800 dark:bg-zinc-900/40">
+          <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+            Chưa có dữ liệu TechStack hoặc Tổ hợp trong hệ thống
+          </p>
+          <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
+            Admin cần chạy đồng bộ 1 chiều từ Google Sheets/Drive CMS (
+            <code className="font-mono">POST /api/v1/admin/sync</code>) tại
+            trang quản trị để nạp danh mục công nghệ.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-6">
+          <CalculatorConfigurator
+            scale={scale}
+            onScaleChange={setScale}
+            trafficTier={trafficTier}
+            onTrafficTierChange={setTrafficTier}
+            field={field}
+            onFieldChange={setField}
+            domain={domain}
+            onDomainChange={setDomain}
+            stacks={stacks}
+            combinations={combinations}
+            selectedByLayer={selectedByLayer}
+            onAssignStack={handleAssignStack}
+            onClearLayer={handleClearLayer}
+            onApplyCombination={handleApplyCombination}
+          />
+
+          <ArchitectureTopologyPreview
+            estimate={estimate}
+            selectedByLayer={selectedByLayer}
+          />
+
+          <CalculatorResults
+            estimate={estimate}
+            isEstimating={isEstimating}
+            estimateError={estimateError}
+          />
+
+          <GeneratedBlueprintPanel estimate={estimate} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function CalculatorPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+          <CalculatorLoadingSkeleton />
+        </div>
+      }
+    >
+      <CalculatorWorkspace />
+    </Suspense>
+  );
+}
