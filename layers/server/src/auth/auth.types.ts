@@ -2,7 +2,7 @@ import type { Role } from '@prisma/client';
 
 export interface JwtPayload {
   sub: string;
-  githubId: string;
+  githubId: string | null;
   username: string;
   role: Role;
   jti: string;
@@ -13,7 +13,7 @@ export interface JwtPayload {
 
 export interface AuthenticatedUser {
   id: string;
-  githubId: string;
+  githubId: string | null;
   username: string;
   email?: string | null;
   role: Role;
@@ -23,7 +23,8 @@ export interface AuthenticatedUser {
 
 export interface SanitizedUser {
   id: string;
-  githubId: string;
+  githubId: string | null;
+  googleId?: string | null;
   username: string;
   email: string | null;
   avatarUrl: string | null;

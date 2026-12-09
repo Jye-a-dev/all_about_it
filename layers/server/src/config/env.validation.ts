@@ -62,6 +62,10 @@ const productionRequiredKeys = [
   'JWT_SECRET',
   'GITHUB_CLIENT_ID',
   'GITHUB_CLIENT_SECRET',
+  'GOOGLE_CLIENT_ID',
+  'GOOGLE_CLIENT_SECRET',
+  'SMTP_USER',
+  'SMTP_PASS',
   'TOKEN_ENCRYPTION_KEY',
   'GOOGLE_SERVICE_ACCOUNT_JSON_BASE64',
   'GOOGLE_DRIVE_ROOT_FOLDER_ID',
@@ -135,6 +139,20 @@ export const envSchema = z
     TEST_ADMIN_GITHUB_ID: z.string().trim().optional().default(''),
     GITHUB_CLIENT_ID: z.string().optional().default(''),
     GITHUB_CLIENT_SECRET: z.string().optional().default(''),
+    GOOGLE_CLIENT_ID: z.string().optional().default(''),
+    GOOGLE_CLIENT_SECRET: z.string().optional().default(''),
+    SMTP_HOST: z.string().trim().min(1).default('smtp.gmail.com'),
+    SMTP_PORT: portSchema(587),
+    SMTP_USER: z.string().optional().default(''),
+    SMTP_PASS: z.string().optional().default(''),
+    SMTP_FROM: z.string().trim().min(1).default('AllAboutIT <noreply@allaboutit.dev>'),
+    CLIENT_PORTAL_URL: z
+      .string()
+      .trim()
+      .default('http://localhost:5000')
+      .refine((value) => isValidUrlWithProtocols(value, ['http:', 'https:']), {
+        message: 'CLIENT_PORTAL_URL must be a valid http:// or https:// URL',
+      }),
     TOKEN_ENCRYPTION_KEY: z.string().optional().default(''),
     GOOGLE_SERVICE_ACCOUNT_JSON_BASE64: z.string().optional().default(''),
     GOOGLE_DRIVE_ROOT_FOLDER_ID: z.string().optional().default(''),

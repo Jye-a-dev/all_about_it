@@ -130,7 +130,7 @@ export function SavePresetModal({
                 <Button
                   type="button"
                   size="sm"
-                  onClick={loginWithGitHub}
+                  onClick={() => loginWithGitHub("/calculator")}
                   className="gap-1.5"
                 >
                   <LogIn className="h-3.5 w-3.5" />

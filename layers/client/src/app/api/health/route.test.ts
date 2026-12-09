@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { clientLogger, sanitizeLogMeta } from "@/lib/logger";
-import { middleware } from "@/middleware";
+import { proxy } from "@/proxy";
 import { GET } from "./route";
 
 describe("Client Observability (Health, Middleware & Structured Logger)", () => {
@@ -50,16 +50,16 @@ describe("Client Observability (Health, Middleware & Structured Logger)", () => 
     expect(res.headers.get("X-Request-Id")).toBeTruthy();
   });
 
-  it("middleware attaches X-Request-Id when missing and preserves existing header", () => {
+  it("proxy attaches X-Request-Id when missing and preserves existing header", () => {
     const reqWithoutId = new NextRequest("http://localhost:5000/");
-    const res1 = middleware(reqWithoutId);
+    const res1 = proxy(reqWithoutId);
     const generated = res1.headers.get("X-Request-Id");
     expect(generated).toBeTruthy();
 
     const reqWithId = new NextRequest("http://localhost:5000/presets", {
       headers: { "x-request-id": "edge-uuid-999" },
     });
-    const res2 = middleware(reqWithId);
+    const res2 = proxy(reqWithId);
     expect(res2.headers.get("X-Request-Id")).toBe("edge-uuid-999");
   });
 

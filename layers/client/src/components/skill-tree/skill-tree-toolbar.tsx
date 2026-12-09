@@ -198,6 +198,7 @@ export function SkillTreeToolbar({
               <button
                 key={bucket.color}
                 type="button"
+                aria-label={`Lọc màu ${bucket.color}`}
                 aria-pressed={active}
                 onClick={() => onColorChange(active ? null : bucket.color)}
                 className={cn(

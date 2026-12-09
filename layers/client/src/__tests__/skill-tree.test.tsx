@@ -9,9 +9,16 @@ import type {
 } from "@/types/skills";
 
 const mockLoginWithGitHub = vi.fn();
-let mockAuthState = {
+let mockAuthState: {
+  role: "GUEST" | "MEMBER";
+  isAuthenticated: boolean;
+  loginWithGitHub: typeof mockLoginWithGitHub;
+  openAuthModal: typeof mockLoginWithGitHub;
+} = {
+  role: "GUEST",
   isAuthenticated: false,
   loginWithGitHub: mockLoginWithGitHub,
+  openAuthModal: mockLoginWithGitHub,
 };
 
 vi.mock("@/providers/auth-provider", () => ({
@@ -141,8 +148,10 @@ describe("SCR-02 Skill Tree Page (/learn/skill-tree)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAuthState = {
+      role: "GUEST",
       isAuthenticated: false,
       loginWithGitHub: mockLoginWithGitHub,
+      openAuthModal: mockLoginWithGitHub,
     };
     mockFetchSkillNodeDetail.mockResolvedValue(SAMPLE_DETAIL);
     mockFetchTechStacks.mockResolvedValue(SAMPLE_STACKS);
@@ -271,8 +280,10 @@ describe("SCR-02 Skill Tree Page (/learn/skill-tree)", () => {
 
   it("supports MEMBER Optimistic UI progress toggle and rolls back on API failure", async () => {
     mockAuthState = {
+      role: "MEMBER",
       isAuthenticated: true,
       loginWithGitHub: mockLoginWithGitHub,
+      openAuthModal: mockLoginWithGitHub,
     };
     mockFetchSkillTree.mockResolvedValue(SAMPLE_TREE);
     mockUpdateSkillProgress.mockResolvedValueOnce({

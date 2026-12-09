@@ -5,7 +5,7 @@ import {
   resolveRequestId,
 } from "@/lib/logger";
 
-export function middleware(request: NextRequest): NextResponse {
+export function proxy(request: NextRequest): NextResponse {
   const requestId = resolveRequestId(request.headers);
 
   const requestHeaders = new Headers(request.headers);

@@ -2,7 +2,8 @@ import type { Role } from "@/config/rbac.config";
 
 export interface SanitizedUser {
   id: string;
-  githubId: string;
+  githubId: string | null;
+  googleId?: string | null;
   username: string;
   email: string | null;
   avatarUrl: string | null;
@@ -21,4 +22,10 @@ export interface AuthTokensResponse {
 export interface AuthTokenPair {
   accessToken: string;
   refreshToken: string;
+}
+
+export interface EmailOtpRequestResponse {
+  sent: boolean;
+  expiresInSeconds: number;
+  cooldownSeconds: number;
 }

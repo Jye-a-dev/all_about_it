@@ -1,11 +1,23 @@
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Loader2, ShieldAlert } from "lucide-react";
+import { MinimalShell } from "@/components/layout/minimal-shell";
+import { Button } from "@/components/ui/button";
 import { apiFetch } from "@/lib/api-client";
 import { useAuth } from "@/providers/auth-provider";
 import type { AuthTokensResponse } from "@/types/auth";
+
+function sanitizeCallbackRedirect(raw: string | null): string {
+  if (!raw) return "/";
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//")) {
+    return "/";
+  }
+  return trimmed;
+}
 
 function AuthCallbackHandler() {
   const router = useRouter();
@@ -21,11 +33,12 @@ function AuthCallbackHandler() {
       const refreshToken = searchParams.get("refreshToken");
       const code = searchParams.get("code");
       const state = searchParams.get("state");
+      const redirectTo = sanitizeCallbackRedirect(searchParams.get("redirect"));
 
       try {
         if (accessToken && refreshToken) {
           await setSessionFromTokens({ accessToken, refreshToken });
-          if (active) router.replace("/");
+          if (active) router.replace(redirectTo);
           return;
         }
 
@@ -39,19 +52,19 @@ function AuthCallbackHandler() {
             accessToken: response.data.accessToken,
             refreshToken: response.data.refreshToken,
           });
-          if (active) router.replace("/");
+          if (active) router.replace(redirectTo);
           return;
         }
 
         if (active) {
-          setErrorMessage("Thiếu thông tin xác thực từ GitHub OAuth callback.");
+          setErrorMessage("Thiếu thông tin xác thực từ OAuth callback.");
         }
       } catch (error) {
         if (active) {
           setErrorMessage(
             error instanceof Error
               ? error.message
-              : "Không thể hoàn tất đăng nhập GitHub."
+              : "Không thể hoàn tất phiên đăng nhập."
           );
         }
       }
@@ -66,30 +79,35 @@ function AuthCallbackHandler() {
 
   if (errorMessage) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-3 px-4 text-center">
-        <ShieldAlert className="h-8 w-8 text-red-500" />
-        <h1 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
-          Xác thực thất bại
-        </h1>
-        <p className="max-w-md text-sm text-zinc-600 dark:text-zinc-400">
-          {errorMessage}
-        </p>
-        <button
-          type="button"
-          onClick={() => router.replace("/")}
-          className="mt-2 rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white dark:bg-zinc-100 dark:text-zinc-900"
-        >
-          Quay về trang chủ
-        </button>
-      </div>
+      <MinimalShell
+        statusCode="401"
+        title="Xác thực không thành công"
+        description={errorMessage}
+      >
+        <div className="flex items-center gap-3">
+          <ShieldAlert className="h-5 w-5 shrink-0 text-red-600 dark:text-red-400" />
+          <Link href="/" className="w-full">
+            <Button className="min-h-[44px] w-full">Quay về Trang chủ</Button>
+          </Link>
+        </div>
+      </MinimalShell>
     );
   }
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center gap-3 text-sm text-zinc-600 dark:text-zinc-400">
-      <Loader2 className="h-6 w-6 animate-spin" />
-      <span>Đang hoàn tất phiên đăng nhập...</span>
-    </div>
+    <MinimalShell
+      title="Đang hoàn tất đăng nhập"
+      description="Hệ thống đang thiết lập phiên làm việc và chuyển hướng."
+    >
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex items-center gap-3 text-sm text-zinc-600 dark:text-zinc-400"
+      >
+        <Loader2 className="h-4 w-4 animate-spin" />
+        <span>Đang xác thực token...</span>
+      </div>
+    </MinimalShell>
   );
 }
 
@@ -97,9 +115,12 @@ export default function AuthCallbackPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-screen items-center justify-center text-sm text-zinc-500">
-          Đang tải...
-        </div>
+        <MinimalShell title="Đang tải phiên xác thực">
+          <div className="flex items-center gap-3 text-sm text-zinc-500">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            <span>Đang khởi tạo...</span>
+          </div>
+        </MinimalShell>
       }
     >
       <AuthCallbackHandler />

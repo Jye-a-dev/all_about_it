@@ -13,12 +13,19 @@ export interface ApiEnvelope<T> {
 export class ApiError extends Error {
   public readonly statusCode: number;
   public readonly data?: unknown;
+  public readonly retryAfter?: number;
 
-  constructor(message: string, statusCode: number, data?: unknown) {
+  constructor(
+    message: string,
+    statusCode: number,
+    data?: unknown,
+    retryAfter?: number
+  ) {
     super(message);
     this.name = "ApiError";
     this.statusCode = statusCode;
     this.data = data;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -214,7 +221,17 @@ async function executeFetch<T>(
 
   if (!response.ok) {
     const message = extractErrorMessage(payload, response.status);
-    throw new ApiError(message, response.status, payload);
+    let retryAfter: number | undefined;
+    if (response.status === 429) {
+      const headerVal = response.headers.get("retry-after");
+      if (headerVal) {
+        const parsed = Number(headerVal);
+        if (Number.isFinite(parsed) && parsed > 0) {
+          retryAfter = parsed;
+        }
+      }
+    }
+    throw new ApiError(message, response.status, payload, retryAfter);
   }
 
   if (

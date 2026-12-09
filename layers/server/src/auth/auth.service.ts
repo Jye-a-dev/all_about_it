@@ -18,6 +18,7 @@ import {
   AUTH_OAUTH_STATE_PREFIX,
   AUTH_OAUTH_STATE_TTL_SECONDS,
   GITHUB_OAUTH_SCOPE,
+  GOOGLE_OAUTH_SCOPE,
 } from './auth.constants.js';
 import type {
   AuthTokensResponse,
@@ -47,6 +48,26 @@ interface GitHubOAuthTokenResponse {
   error_description?: string;
 }
 
+interface GoogleOAuthTokenResponse {
+  access_token?: string;
+  error?: string;
+  error_description?: string;
+}
+
+interface GoogleUserInfo {
+  sub: string;
+  email?: string;
+  email_verified?: boolean;
+  name?: string;
+  picture?: string;
+}
+
+interface OAuthStatePayload {
+  provider: 'github' | 'google';
+  redirect: string;
+  createdAt: number;
+}
+
 @Injectable()
 export class AuthService {
   constructor(
@@ -57,20 +78,44 @@ export class AuthService {
     private readonly tokenCryptoService: TokenCryptoService,
   ) {}
 
-  async createGitHubAuthorizeUrl(): Promise<string> {
+  sanitizeRedirectPath(rawRedirect?: string): string {
+    if (!rawRedirect) return '/';
+    const trimmed = rawRedirect.trim();
+    if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.startsWith('/\\')) {
+      return '/';
+    }
+    return trimmed;
+  }
+
+  buildPortalCallbackRedirect(tokens: AuthTokensResponse, redirectPath: string): string {
+    const portalUrl = this.configService
+      .get('CLIENT_PORTAL_URL', { infer: true })
+      .replace(/\/+$/, '');
+    const safeRedirect = this.sanitizeRedirectPath(redirectPath);
+    const params = new URLSearchParams({
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
+      redirect: safeRedirect,
+    });
+    return `${portalUrl}/auth/callback?${params.toString()}`;
+  }
+
+  async createGitHubAuthorizeUrl(redirect?: string): Promise<string> {
     const clientId = this.requireGitHubClientId();
     const state = randomBytes(24).toString('hex');
+    const safeRedirect = this.sanitizeRedirectPath(redirect);
 
     await this.redisService.setJson(
       `${AUTH_OAUTH_STATE_PREFIX}${state}`,
-      { createdAt: Date.now() },
+      {
+        provider: 'github',
+        redirect: safeRedirect,
+        createdAt: Date.now(),
+      } satisfies OAuthStatePayload,
       AUTH_OAUTH_STATE_TTL_SECONDS,
     );
 
-    const appUrl = this.configService.get('APP_URL', { infer: true }).replace(/\/+$/, '');
-    const apiPrefix = this.configService.get('API_PREFIX', { infer: true }).replace(/^\/+|\/+$/g, '');
-    const redirectUri = `${appUrl}/${apiPrefix}/v1/auth/github/callback`;
-
+    const redirectUri = this.buildServerCallbackUrl('github');
     const params = new URLSearchParams({
       client_id: clientId,
       redirect_uri: redirectUri,
@@ -81,25 +126,22 @@ export class AuthService {
     return `https://github.com/login/oauth/authorize?${params.toString()}`;
   }
 
-  async handleGitHubCallback(code: string, state: string): Promise<AuthTokensResponse> {
-    const stateKey = `${AUTH_OAUTH_STATE_PREFIX}${state}`;
-    const storedState = await this.redisService.getJson<{ createdAt: number }>(stateKey);
-    if (!storedState) {
-      throw new UnauthorizedException('Invalid or expired OAuth state');
-    }
-
-    await this.redisService.del(stateKey);
-
+  async handleGitHubCallback(
+    code: string,
+    state: string,
+  ): Promise<{ tokens: AuthTokensResponse; redirect: string }> {
+    const storedState = await this.consumeOAuthState(state, 'github');
     const clientId = this.requireGitHubClientId();
     const clientSecret = this.requireGitHubClientSecret();
 
-    const tokenPayload = await this.postGitHubForm<GitHubOAuthTokenResponse>(
+    const tokenPayload = await this.postForm<GitHubOAuthTokenResponse>(
       'https://github.com/login/oauth/access_token',
       {
         client_id: clientId,
         client_secret: clientSecret,
         code,
       },
+      'GitHub',
     );
 
     if (tokenPayload.error || !tokenPayload.access_token) {
@@ -110,18 +152,112 @@ export class AuthService {
 
     const profile = await this.fetchGitHubProfile(tokenPayload.access_token);
     const user = await this.upsertGitHubUser(profile, tokenPayload.access_token);
-    return this.issueTokenPair(user);
+    const tokens = await this.issueTokenPair(user);
+
+    return {
+      tokens,
+      redirect: this.sanitizeRedirectPath(storedState.redirect),
+    };
+  }
+
+  async createGoogleAuthorizeUrl(redirect?: string): Promise<string> {
+    const clientId = this.requireGoogleClientId();
+    const state = randomBytes(24).toString('hex');
+    const safeRedirect = this.sanitizeRedirectPath(redirect);
+
+    await this.redisService.setJson(
+      `${AUTH_OAUTH_STATE_PREFIX}${state}`,
+      {
+        provider: 'google',
+        redirect: safeRedirect,
+        createdAt: Date.now(),
+      } satisfies OAuthStatePayload,
+      AUTH_OAUTH_STATE_TTL_SECONDS,
+    );
+
+    const redirectUri = this.buildServerCallbackUrl('google');
+    const params = new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      response_type: 'code',
+      scope: GOOGLE_OAUTH_SCOPE,
+      state,
+      access_type: 'offline',
+      prompt: 'select_account',
+    });
+
+    return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
+  }
+
+  async handleGoogleCallback(
+    code: string,
+    state: string,
+  ): Promise<{ tokens: AuthTokensResponse; redirect: string }> {
+    const storedState = await this.consumeOAuthState(state, 'google');
+    const clientId = this.requireGoogleClientId();
+    const clientSecret = this.requireGoogleClientSecret();
+    const redirectUri = this.buildServerCallbackUrl('google');
+
+    const tokenPayload = await this.postForm<GoogleOAuthTokenResponse>(
+      'https://oauth2.googleapis.com/token',
+      {
+        client_id: clientId,
+        client_secret: clientSecret,
+        code,
+        redirect_uri: redirectUri,
+        grant_type: 'authorization_code',
+      },
+      'Google',
+    );
+
+    if (tokenPayload.error || !tokenPayload.access_token) {
+      throw new UnauthorizedException(
+        tokenPayload.error_description ?? 'Failed to exchange Google authorization code',
+      );
+    }
+
+    const profile = await this.fetchGoogleProfile(tokenPayload.access_token);
+    const user = await this.upsertGoogleUser(profile);
+    const tokens = await this.issueTokenPair(user);
+
+    return {
+      tokens,
+      redirect: this.sanitizeRedirectPath(storedState.redirect),
+    };
+  }
+
+  async loginWithVerifiedEmail(verifiedEmail: string): Promise<AuthTokensResponse> {
+    const normalizedEmail = verifiedEmail.trim().toLowerCase();
+    const existing = await this.prismaService.user.findUnique({
+      where: { email: normalizedEmail },
+    });
+
+    if (existing) {
+      return this.issueTokenPair(existing);
+    }
+
+    const username = await this.generateUniqueUsername(normalizedEmail.split('@')[0] || 'member');
+    const created = await this.prismaService.user.create({
+      data: {
+        email: normalizedEmail,
+        username,
+        role: Role.MEMBER,
+      },
+    });
+
+    return this.issueTokenPair(created);
   }
 
   async initiateDeviceFlow(): Promise<GitHubDeviceCodeResponse> {
     const clientId = this.requireGitHubClientId();
 
-    const payload = await this.postGitHubForm<GitHubDeviceCodeResponse & { error?: string }>(
+    const payload = await this.postForm<GitHubDeviceCodeResponse & { error?: string }>(
       'https://github.com/login/device/code',
       {
         client_id: clientId,
         scope: GITHUB_OAUTH_SCOPE,
       },
+      'GitHub',
     );
 
     if (payload.error || !payload.device_code) {
@@ -140,13 +276,14 @@ export class AuthService {
   async pollDeviceFlow(deviceCode: string): Promise<AuthTokensResponse> {
     const clientId = this.requireGitHubClientId();
 
-    const tokenPayload = await this.postGitHubForm<GitHubOAuthTokenResponse>(
+    const tokenPayload = await this.postForm<GitHubOAuthTokenResponse>(
       'https://github.com/login/oauth/access_token',
       {
         client_id: clientId,
         device_code: deviceCode,
         grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
       },
+      'GitHub',
     );
 
     if (tokenPayload.error) {
@@ -188,7 +325,7 @@ export class AuthService {
         create: {
           githubId: `dev:${username}`,
           username,
-          email: `${username}@dev.local`,
+          email: `${username.toLowerCase()}@dev.local`,
           role: Role.MEMBER,
         },
         update: {
@@ -208,10 +345,6 @@ export class AuthService {
     rawEmail?: string,
     rawPassword?: string,
   ): Promise<AuthTokensResponse> {
-    // Triple-Lock Local Guard:
-    // 1. Strictly NODE_ENV === 'development'
-    // 2. Both DEV_ADMIN_EMAIL and DEV_ADMIN_PASSWORD configured non-empty
-    // 3. Constant-time SHA-256 digest comparison for email and password
     const nodeEnv = this.configService.get('NODE_ENV', { infer: true });
     if (nodeEnv !== 'development') {
       throw new UnauthorizedException('Invalid credentials');
@@ -363,6 +496,7 @@ export class AuthService {
     return {
       id: user.id,
       githubId: user.githubId,
+      googleId: user.googleId,
       username: user.username,
       email: user.email,
       avatarUrl: user.avatarUrl,
@@ -422,24 +556,144 @@ export class AuthService {
     githubAccessToken: string,
   ): Promise<User> {
     const encryptedToken = this.tokenCryptoService.encrypt(githubAccessToken);
+    const githubId = String(profile.id);
+    const normalizedEmail = profile.email ? profile.email.trim().toLowerCase() : null;
 
-    return this.prismaService.user.upsert({
-      where: { githubId: String(profile.id) },
-      create: {
-        githubId: String(profile.id),
+    const byGithubId = await this.prismaService.user.findUnique({
+      where: { githubId },
+    });
+    if (byGithubId) {
+      return this.prismaService.user.update({
+        where: { id: byGithubId.id },
+        data: {
+          username: profile.login,
+          email: byGithubId.email ?? normalizedEmail,
+          avatarUrl: profile.avatar_url ?? byGithubId.avatarUrl,
+          githubAccessTokenEncrypted: encryptedToken,
+        },
+      });
+    }
+
+    if (normalizedEmail) {
+      const byEmail = await this.prismaService.user.findUnique({
+        where: { email: normalizedEmail },
+      });
+      if (byEmail) {
+        return this.prismaService.user.update({
+          where: { id: byEmail.id },
+          data: {
+            githubId,
+            avatarUrl: byEmail.avatarUrl ?? profile.avatar_url,
+            githubAccessTokenEncrypted: encryptedToken,
+          },
+        });
+      }
+    }
+
+    return this.prismaService.user.create({
+      data: {
+        githubId,
         username: profile.login,
-        email: profile.email,
+        email: normalizedEmail,
         avatarUrl: profile.avatar_url,
         role: Role.MEMBER,
         githubAccessTokenEncrypted: encryptedToken,
       },
-      update: {
-        username: profile.login,
-        email: profile.email,
-        avatarUrl: profile.avatar_url,
-        githubAccessTokenEncrypted: encryptedToken,
+    });
+  }
+
+  private async upsertGoogleUser(profile: GoogleUserInfo): Promise<User> {
+    const googleId = profile.sub;
+    const normalizedEmail =
+      profile.email && profile.email_verified !== false
+        ? profile.email.trim().toLowerCase()
+        : null;
+
+    const byGoogleId = await this.prismaService.user.findUnique({
+      where: { googleId },
+    });
+    if (byGoogleId) {
+      return this.prismaService.user.update({
+        where: { id: byGoogleId.id },
+        data: {
+          email: byGoogleId.email ?? normalizedEmail,
+          avatarUrl: byGoogleId.avatarUrl ?? profile.picture ?? null,
+        },
+      });
+    }
+
+    if (normalizedEmail) {
+      const byEmail = await this.prismaService.user.findUnique({
+        where: { email: normalizedEmail },
+      });
+      if (byEmail) {
+        return this.prismaService.user.update({
+          where: { id: byEmail.id },
+          data: {
+            googleId,
+            avatarUrl: byEmail.avatarUrl ?? profile.picture ?? null,
+          },
+        });
+      }
+    }
+
+    const baseName =
+      profile.name?.trim() ||
+      (normalizedEmail ? normalizedEmail.split('@')[0] : undefined) ||
+      `google_${googleId.slice(0, 8)}`;
+    const username = await this.generateUniqueUsername(baseName);
+
+    return this.prismaService.user.create({
+      data: {
+        googleId,
+        username,
+        email: normalizedEmail,
+        avatarUrl: profile.picture ?? null,
+        role: Role.MEMBER,
       },
     });
+  }
+
+  private async generateUniqueUsername(rawBase: string): Promise<string> {
+    const sanitized = rawBase
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]/g, '_')
+      .replace(/_+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 24);
+    const base = sanitized.length >= 2 ? sanitized : 'member';
+
+    const existing = await this.prismaService.user.findFirst({
+      where: { username: base },
+      select: { id: true },
+    });
+    if (!existing) {
+      return base;
+    }
+
+    const suffix = randomBytes(2).toString('hex');
+    return `${base.slice(0, 19)}_${suffix}`;
+  }
+
+  private async consumeOAuthState(
+    state: string,
+    expectedProvider: 'github' | 'google',
+  ): Promise<OAuthStatePayload> {
+    const stateKey = `${AUTH_OAUTH_STATE_PREFIX}${state}`;
+    const storedState = await this.redisService.getJson<OAuthStatePayload>(stateKey);
+    if (!storedState || (storedState.provider && storedState.provider !== expectedProvider)) {
+      throw new UnauthorizedException('Invalid or expired OAuth state');
+    }
+    await this.redisService.del(stateKey);
+    return storedState;
+  }
+
+  private buildServerCallbackUrl(provider: 'github' | 'google'): string {
+    const appUrl = this.configService.get('APP_URL', { infer: true }).replace(/\/+$/, '');
+    const apiPrefix = this.configService
+      .get('API_PREFIX', { infer: true })
+      .replace(/^\/+|\/+$/g, '');
+    return `${appUrl}/${apiPrefix}/v1/auth/${provider}/callback`;
   }
 
   private async fetchGitHubProfile(githubToken: string): Promise<GitHubUserProfile> {
@@ -468,7 +722,30 @@ export class AuthService {
     return profile;
   }
 
-  private async postGitHubForm<T>(url: string, body: Record<string, string>): Promise<T> {
+  private async fetchGoogleProfile(googleAccessToken: string): Promise<GoogleUserInfo> {
+    const response = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+      headers: {
+        Authorization: `Bearer ${googleAccessToken}`,
+      },
+    });
+
+    if (!response.ok) {
+      throw new UnauthorizedException('Invalid Google access token');
+    }
+
+    const profile = (await response.json()) as GoogleUserInfo;
+    if (!profile.sub) {
+      throw new UnauthorizedException('Google userinfo missing subject identifier');
+    }
+
+    return profile;
+  }
+
+  private async postForm<T>(
+    url: string,
+    body: Record<string, string>,
+    providerLabel: string,
+  ): Promise<T> {
     const response = await fetch(url, {
       method: 'POST',
       headers: {
@@ -480,7 +757,7 @@ export class AuthService {
     });
 
     if (!response.ok) {
-      throw new BadRequestException(`GitHub OAuth request failed with status ${response.status}`);
+      throw new BadRequestException(`${providerLabel} OAuth request failed with status ${response.status}`);
     }
 
     return (await response.json()) as T;
@@ -498,6 +775,22 @@ export class AuthService {
     const clientSecret = this.configService.get('GITHUB_CLIENT_SECRET', { infer: true });
     if (!clientSecret || clientSecret.trim().length === 0) {
       throw new InternalServerErrorException('GITHUB_CLIENT_SECRET is not configured');
+    }
+    return clientSecret.trim();
+  }
+
+  private requireGoogleClientId(): string {
+    const clientId = this.configService.get('GOOGLE_CLIENT_ID', { infer: true });
+    if (!clientId || clientId.trim().length === 0) {
+      throw new InternalServerErrorException('GOOGLE_CLIENT_ID is not configured');
+    }
+    return clientId.trim();
+  }
+
+  private requireGoogleClientSecret(): string {
+    const clientSecret = this.configService.get('GOOGLE_CLIENT_SECRET', { infer: true });
+    if (!clientSecret || clientSecret.trim().length === 0) {
+      throw new InternalServerErrorException('GOOGLE_CLIENT_SECRET is not configured');
     }
     return clientSecret.trim();
   }

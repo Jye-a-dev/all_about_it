@@ -4,6 +4,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Ip,
   Post,
   Query,
   Res,
@@ -33,35 +34,119 @@ import {
   AuthTokensResponseDto,
   DeviceCodeResponseDto,
   DevicePollDto,
+  EmailOtpRequestDto,
+  EmailOtpRequestResponseDto,
+  EmailOtpVerifyDto,
   GitHubCallbackQueryDto,
+  GoogleCallbackQueryDto,
   LoginDto,
   LogoutDto,
   LogoutResponseDto,
+  OAuthRedirectQueryDto,
   RefreshTokenDto,
   SanitizedUserDto,
 } from './dto/auth.dto.js';
+import { EmailOtpService, type EmailOtpRequestResult } from './email-otp.service.js';
 
 @ApiTags('Auth')
 @Controller('v1/auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly emailOtpService: EmailOtpService,
+  ) {}
 
   @Public()
   @Get('github')
   @ApiOperation({ summary: 'Redirect to GitHub OAuth authorization URL (Web Portal)' })
   @ApiResponse({ status: 302, description: 'Redirects to GitHub OAuth consent screen' })
-  async githubRedirect(@Res() res: Response): Promise<void> {
-    const url = await this.authService.createGitHubAuthorizeUrl();
+  async githubRedirect(
+    @Query() query: OAuthRedirectQueryDto,
+    @Res() res: Response,
+  ): Promise<void> {
+    const url = await this.authService.createGitHubAuthorizeUrl(query.redirect);
     res.redirect(302, url);
   }
 
   @Public()
   @Get('github/callback')
-  @ApiOperation({ summary: 'Handle GitHub OAuth callback and issue JWT pair' })
-  @ApiResponse({ status: 200, description: 'Authenticated user and JWT pair', type: AuthTokensResponseDto })
+  @ApiOperation({ summary: 'Handle GitHub OAuth callback and redirect to Web Portal callback' })
+  @ApiResponse({ status: 302, description: 'Redirects to Web Portal /auth/callback with JWT pair' })
   @ApiResponse({ status: 401, description: 'Invalid or expired OAuth state/code' })
-  async githubCallback(@Query() query: GitHubCallbackQueryDto): Promise<AuthTokensResponse> {
-    return this.authService.handleGitHubCallback(query.code, query.state);
+  async githubCallback(
+    @Query() query: GitHubCallbackQueryDto,
+    @Res() res: Response,
+  ): Promise<void> {
+    const { tokens, redirect } = await this.authService.handleGitHubCallback(
+      query.code,
+      query.state,
+    );
+    const portalRedirect = this.authService.buildPortalCallbackRedirect(tokens, redirect);
+    res.redirect(302, portalRedirect);
+  }
+
+  @Public()
+  @Get('google')
+  @ApiOperation({ summary: 'Redirect to Google OAuth authorization URL (Web Portal)' })
+  @ApiResponse({ status: 302, description: 'Redirects to Google OAuth consent screen' })
+  async googleRedirect(
+    @Query() query: OAuthRedirectQueryDto,
+    @Res() res: Response,
+  ): Promise<void> {
+    const url = await this.authService.createGoogleAuthorizeUrl(query.redirect);
+    res.redirect(302, url);
+  }
+
+  @Public()
+  @Get('google/callback')
+  @ApiOperation({ summary: 'Handle Google OAuth callback and redirect to Web Portal callback' })
+  @ApiResponse({ status: 302, description: 'Redirects to Web Portal /auth/callback with JWT pair' })
+  @ApiResponse({ status: 401, description: 'Invalid or expired OAuth state/code' })
+  async googleCallback(
+    @Query() query: GoogleCallbackQueryDto,
+    @Res() res: Response,
+  ): Promise<void> {
+    const { tokens, redirect } = await this.authService.handleGoogleCallback(
+      query.code,
+      query.state,
+    );
+    const portalRedirect = this.authService.buildPortalCallbackRedirect(tokens, redirect);
+    res.redirect(302, portalRedirect);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Post('email/request-code')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Send a 6-character uppercase confirmation code to email' })
+  @ApiResponse({
+    status: 200,
+    description: 'Confirmation code sent',
+    type: EmailOtpRequestResponseDto,
+  })
+  @ApiResponse({ status: 429, description: 'Cooldown or rate limit exceeded' })
+  async requestEmailCode(
+    @Body() dto: EmailOtpRequestDto,
+    @Ip() ip: string,
+  ): Promise<EmailOtpRequestResult> {
+    return this.emailOtpService.requestCode(dto.email, ip);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 15, ttl: 60000 } })
+  @Post('email/verify-code')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Verify 6-character confirmation code and issue JWT pair' })
+  @ApiResponse({
+    status: 200,
+    description: 'Authenticated user and JWT pair',
+    type: AuthTokensResponseDto,
+  })
+  @ApiResponse({ status: 401, description: 'Invalid or expired confirmation code' })
+  @ApiResponse({ status: 429, description: 'Too many failed verification attempts' })
+  async verifyEmailCode(@Body() dto: EmailOtpVerifyDto): Promise<AuthTokensResponse> {
+    const verifiedEmail = await this.emailOtpService.verifyCode(dto.email, dto.code);
+    return this.authService.loginWithVerifiedEmail(verifiedEmail);
   }
 
   @Public()

@@ -13,14 +13,16 @@ export const PERMISSIONS = [
   "portal:read",
   "skills:read",
   "calculator:use",
+  "skills:progress",
   "presets:manage",
   "ai:ask",
   "export:run",
-  "templates:submit",
+  "contrib:submit",
   "admin:access",
   "admin:sync",
-  "admin:stacks",
-  "admin:users",
+  "sync:read",
+  "stacks:approve",
+  "users:role",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -33,6 +35,7 @@ const GUEST_PERMISSIONS: readonly Permission[] = [
 
 const MEMBER_PERMISSIONS: readonly Permission[] = [
   ...GUEST_PERMISSIONS,
+  "skills:progress",
   "presets:manage",
   "ai:ask",
   "export:run",
@@ -40,15 +43,16 @@ const MEMBER_PERMISSIONS: readonly Permission[] = [
 
 const CONTRIBUTOR_PERMISSIONS: readonly Permission[] = [
   ...MEMBER_PERMISSIONS,
-  "templates:submit",
+  "contrib:submit",
 ];
 
 const ADMIN_PERMISSIONS: readonly Permission[] = [
   ...CONTRIBUTOR_PERMISSIONS,
   "admin:access",
   "admin:sync",
-  "admin:stacks",
-  "admin:users",
+  "sync:read",
+  "stacks:approve",
+  "users:role",
 ];
 
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
@@ -69,7 +73,14 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { path: "/learn/skill-tree", minRole: "GUEST" },
   { path: "/calculator", minRole: "GUEST" },
   { path: "/presets", minRole: "MEMBER" },
-  { path: "/admin", minRole: "ADMIN" },
+  { path: "/admin", minRole: "ADMIN", exact: true },
+  { path: "/admin/stacks", minRole: "ADMIN" },
+  { path: "/admin/sync-logs", minRole: "ADMIN" },
+  { path: "/admin/users", minRole: "ADMIN" },
+  { path: "/auth/callback", minRole: "GUEST" },
+  { path: "/401", minRole: "GUEST" },
+  { path: "/403", minRole: "GUEST" },
+  { path: "/429", minRole: "GUEST" },
 ];
 
 export interface NavItem {
@@ -103,7 +114,7 @@ export function hasPermission(
   currentRole: Role,
   permission: Permission
 ): boolean {
-  return ROLE_PERMISSIONS[currentRole].includes(permission);
+  return ROLE_PERMISSIONS[normalizeRole(currentRole)].includes(permission);
 }
 
 function normalizePathname(pathname: string): string {

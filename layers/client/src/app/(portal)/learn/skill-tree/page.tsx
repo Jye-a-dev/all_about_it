@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { AlertCircle, BookOpen, RefreshCw } from "lucide-react";
+import { Can } from "@/components/auth";
 import { SkillNodeDrawer } from "@/components/skill-tree/skill-node-drawer";
 import { SkillTreeToolbar } from "@/components/skill-tree/skill-tree-toolbar";
 import {
@@ -24,7 +25,11 @@ import { useAuth } from "@/providers/auth-provider";
 import type { SkillTreeNode, SkillTreeResponse } from "@/types/skills";
 
 export default function SkillTreePage() {
-  const { isAuthenticated, loginWithGitHub } = useAuth();
+  const { isAuthenticated, openAuthModal } = useAuth();
+  const handlePromptLogin = useCallback(
+    () => openAuthModal("/learn/skill-tree"),
+    [openAuthModal]
+  );
 
   const [treeData, setTreeData] = useState<SkillTreeResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -140,7 +145,7 @@ export default function SkillTreePage() {
   const handleToggleComplete = useCallback(
     async (node: SkillTreeNode) => {
       if (!isAuthenticated) {
-        loginWithGitHub();
+        handlePromptLogin();
         return;
       }
       if (!treeData) return;
@@ -173,7 +178,7 @@ export default function SkillTreePage() {
         });
       }
     },
-    [isAuthenticated, loginWithGitHub, treeData]
+    [isAuthenticated, handlePromptLogin, treeData]
   );
 
   const summary = treeData?.summary ?? {
@@ -214,8 +219,32 @@ export default function SkillTreePage() {
         onCollapseAll={handleCollapseAll}
         summary={summary}
         isAuthenticated={isAuthenticated}
-        onLogin={loginWithGitHub}
+        onLogin={handlePromptLogin}
       />
+
+      <Can
+        permission="skills:progress"
+        fallback={
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-zinc-200 bg-white px-4 py-3 text-xs text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
+            <span>
+              Chế độ chỉ đọc (GUEST). Đăng nhập để lưu tiến độ tự học cá nhân.
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handlePromptLogin}
+              className="min-h-[36px]"
+            >
+              Đăng nhập
+            </Button>
+          </div>
+        }
+      >
+        <div className="rounded-lg border border-zinc-200 bg-white px-4 py-2.5 text-xs text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
+          Trạng thái: Đã mở khóa đánh dấu tiến độ tự học (<code className="font-mono">skills:progress</code>).
+        </div>
+      </Can>
 
       {progressError ? (
         <div
@@ -314,7 +343,7 @@ export default function SkillTreePage() {
           onToggleComplete={(node) => void handleToggleComplete(node)}
           pendingNodeIds={pendingNodeIds}
           isAuthenticated={isAuthenticated}
-          onLogin={loginWithGitHub}
+          onLogin={handlePromptLogin}
         />
       )}
 
@@ -326,7 +355,7 @@ export default function SkillTreePage() {
           selectedNode ? pendingNodeIds.has(selectedNode.id) : false
         }
         isAuthenticated={isAuthenticated}
-        onLogin={loginWithGitHub}
+        onLogin={handlePromptLogin}
       />
     </div>
   );

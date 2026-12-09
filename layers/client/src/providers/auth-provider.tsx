@@ -9,7 +9,12 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { normalizeRole, type Role } from "@/config/rbac.config";
+import { usePathname, useRouter } from "next/navigation";
+import {
+  canAccessRoute,
+  normalizeRole,
+  type Role,
+} from "@/config/rbac.config";
 import {
   apiFetch,
   clearStoredTokens,
@@ -20,6 +25,7 @@ import {
 import type {
   AuthTokenPair,
   AuthTokensResponse,
+  EmailOtpRequestResponse,
   SanitizedUser,
 } from "@/types/auth";
 
@@ -28,7 +34,14 @@ export interface AuthContextValue {
   role: Role;
   isAuthenticated: boolean;
   isLoading: boolean;
-  loginWithGitHub: () => void;
+  isAuthModalOpen: boolean;
+  authModalRedirect?: string;
+  openAuthModal: (redirectPath?: string) => void;
+  closeAuthModal: () => void;
+  loginWithGitHub: (redirectPath?: string) => void;
+  loginWithGoogle: (redirectPath?: string) => void;
+  requestEmailOtp: (email: string) => Promise<EmailOtpRequestResponse>;
+  verifyEmailOtp: (email: string, code: string) => Promise<SanitizedUser>;
   loginWithDevUsername: (username: string) => Promise<SanitizedUser>;
   setSessionFromTokens: (
     tokens: AuthTokenPair
@@ -39,9 +52,35 @@ export interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+function sanitizeClientRedirect(raw?: string): string {
+  if (!raw) return "/";
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//")) {
+    return "/";
+  }
+  return trimmed;
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const router = useRouter();
+  const pathname = usePathname() || "/";
+
   const [user, setUser] = useState<SanitizedUser | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
+  const [authModalRedirect, setAuthModalRedirect] = useState<
+    string | undefined
+  >(undefined);
+
+  const openAuthModal = useCallback((redirectPath?: string) => {
+    setAuthModalRedirect(redirectPath);
+    setIsAuthModalOpen(true);
+  }, []);
+
+  const closeAuthModal = useCallback(() => {
+    setIsAuthModalOpen(false);
+    setAuthModalRedirect(undefined);
+  }, []);
 
   const refreshSession = useCallback(async (): Promise<SanitizedUser | null> => {
     setIsLoading(true);
@@ -67,6 +106,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let active = true;
     setUnauthorizedHandler(() => {
       setUser(null);
+      if (!canAccessRoute("GUEST", pathname)) {
+        router.replace(`/401?redirect=${encodeURIComponent(pathname)}`);
+      }
     });
 
     apiFetch<SanitizedUser>("/api/v1/auth/me", { method: "GET" })
@@ -89,15 +131,67 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       active = false;
       setUnauthorizedHandler(null);
     };
-  }, []);
+  }, [pathname, router]);
 
-  const loginWithGitHub = useCallback(() => {
+  const loginWithGitHub = useCallback((redirectPath?: string) => {
     if (typeof window !== "undefined") {
+      const target = sanitizeClientRedirect(redirectPath);
+      const query = new URLSearchParams({ redirect: target }).toString();
       // /api/v1/auth/github is a backend 302 OAuth redirect, not a Next.js route
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-      window.location.href = "/api/v1/auth/github";
+      window.location.href = `/api/v1/auth/github?${query}`;
     }
   }, []);
+
+  const loginWithGoogle = useCallback((redirectPath?: string) => {
+    if (typeof window !== "undefined") {
+      const target = sanitizeClientRedirect(redirectPath);
+      const query = new URLSearchParams({ redirect: target }).toString();
+      // /api/v1/auth/google is a backend 302 OAuth redirect, not a Next.js route
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      window.location.href = `/api/v1/auth/google?${query}`;
+    }
+  }, []);
+
+  const requestEmailOtp = useCallback(
+    async (email: string): Promise<EmailOtpRequestResponse> => {
+      const response = await apiFetch<EmailOtpRequestResponse>(
+        "/api/v1/auth/email/request-code",
+        {
+          method: "POST",
+          body: JSON.stringify({ email: email.trim().toLowerCase() }),
+        }
+      );
+      return response.data;
+    },
+    []
+  );
+
+  const verifyEmailOtp = useCallback(
+    async (email: string, code: string): Promise<SanitizedUser> => {
+      const response = await apiFetch<AuthTokensResponse>(
+        "/api/v1/auth/email/verify-code",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            email: email.trim().toLowerCase(),
+            code: code.trim().toUpperCase(),
+          }),
+        }
+      );
+      setStoredTokens({
+        accessToken: response.data.accessToken,
+        refreshToken: response.data.refreshToken,
+      });
+      const normalizedUser: SanitizedUser = {
+        ...response.data.user,
+        role: normalizeRole(response.data.user.role),
+      };
+      setUser(normalizedUser);
+      return normalizedUser;
+    },
+    []
+  );
 
   const loginWithDevUsername = useCallback(
     async (username: string): Promise<SanitizedUser> => {
@@ -158,7 +252,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       role: user ? normalizeRole(user.role) : "GUEST",
       isAuthenticated: Boolean(user),
       isLoading,
+      isAuthModalOpen,
+      authModalRedirect,
+      openAuthModal,
+      closeAuthModal,
       loginWithGitHub,
+      loginWithGoogle,
+      requestEmailOtp,
+      verifyEmailOtp,
       loginWithDevUsername,
       setSessionFromTokens,
       logout,
@@ -167,7 +268,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [
       user,
       isLoading,
+      isAuthModalOpen,
+      authModalRedirect,
+      openAuthModal,
+      closeAuthModal,
       loginWithGitHub,
+      loginWithGoogle,
+      requestEmailOtp,
+      verifyEmailOtp,
       loginWithDevUsername,
       setSessionFromTokens,
       logout,

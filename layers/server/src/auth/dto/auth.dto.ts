@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Role } from '@prisma/client';
-import { IsEmail, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsEmail, IsOptional, IsString, Length, Matches, MaxLength, MinLength } from 'class-validator';
 
 export class LoginDto {
   @ApiPropertyOptional({
@@ -68,6 +68,17 @@ export class DevicePollDto {
   device_code!: string;
 }
 
+export class OAuthRedirectQueryDto {
+  @ApiPropertyOptional({
+    description: 'Relative portal path to redirect after OAuth completion',
+    example: '/presets',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(256)
+  redirect?: string;
+}
+
 export class GitHubCallbackQueryDto {
   @ApiProperty({ description: 'GitHub OAuth authorization code' })
   @IsString()
@@ -80,12 +91,69 @@ export class GitHubCallbackQueryDto {
   state!: string;
 }
 
+export class GoogleCallbackQueryDto {
+  @ApiProperty({ description: 'Google OAuth authorization code' })
+  @IsString()
+  @MinLength(1)
+  code!: string;
+
+  @ApiProperty({ description: 'One-time CSRF state token stored in Redis' })
+  @IsString()
+  @MinLength(1)
+  state!: string;
+}
+
+export class EmailOtpRequestDto {
+  @ApiProperty({
+    description: 'User email address for 6-character confirmation code',
+    example: 'member@example.com',
+  })
+  @IsEmail()
+  @MaxLength(254)
+  email!: string;
+}
+
+export class EmailOtpVerifyDto {
+  @ApiProperty({
+    description: 'User email address',
+    example: 'member@example.com',
+  })
+  @IsEmail()
+  @MaxLength(254)
+  email!: string;
+
+  @ApiProperty({
+    description: '6-character uppercase confirmation code',
+    example: 'K7M9P2',
+  })
+  @IsString()
+  @Length(6, 6)
+  @Matches(/^[A-Za-z0-9]{6}$/, {
+    message: 'Confirmation code must be exactly 6 alphanumeric characters',
+  })
+  code!: string;
+}
+
+export class EmailOtpRequestResponseDto {
+  @ApiProperty({ example: true })
+  sent!: boolean;
+
+  @ApiProperty({ example: 600 })
+  expiresInSeconds!: number;
+
+  @ApiProperty({ example: 60 })
+  cooldownSeconds!: number;
+}
+
 export class SanitizedUserDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;
 
-  @ApiProperty({ example: '12345678' })
-  githubId!: string;
+  @ApiPropertyOptional({ nullable: true, example: '12345678' })
+  githubId!: string | null;
+
+  @ApiPropertyOptional({ nullable: true, example: '10987654321' })
+  googleId?: string | null;
 
   @ApiProperty({ example: 'octocat' })
   username!: string;
