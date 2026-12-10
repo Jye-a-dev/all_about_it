@@ -393,7 +393,7 @@ export default function AdminUsersPage() {
                 size="sm"
                 onClick={() => setPendingRoleChange(null)}
                 aria-label={ADMIN_COPY.users.confirmModal.closeAriaLabel}
-                className="min-h-[44px] min-w-[44px] p-0"
+                className="min-h-11 min-w-11 p-0"
               >
                 <X className="h-4 w-4" />
               </Button>
@@ -421,7 +421,7 @@ export default function AdminUsersPage() {
                 variant="outline"
                 onClick={() => setPendingRoleChange(null)}
                 disabled={updatingId !== null}
-                className="min-h-[44px]"
+                className="min-h-11"
               >
                 {ADMIN_COPY.users.confirmModal.cancelLabel}
               </Button>
@@ -430,7 +430,7 @@ export default function AdminUsersPage() {
                 variant="primary"
                 onClick={() => void handleConfirmRoleChange()}
                 disabled={updatingId !== null}
-                className="min-h-[44px]"
+                className="min-h-11"
               >
                 {updatingId !== null
                   ? ADMIN_COPY.users.confirmModal.submittingLabel
