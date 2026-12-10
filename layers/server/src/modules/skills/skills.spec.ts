@@ -143,6 +143,17 @@ describe('SkillsController & SkillsService', () => {
       ),
     ).rejects.toThrow(BadRequestException);
 
+    await expect(
+      pipe.transform(
+        {
+          nodeId: '550e8400-e29b-41d4-a716-446655440000',
+          completed: true,
+          userId: 'spoofed-user-id',
+        },
+        { type: 'body', metatype: UpdateSkillProgressDto },
+      ),
+    ).rejects.toThrow(BadRequestException);
+
     const valid = (await pipe.transform(
       { nodeId: '550e8400-e29b-41d4-a716-446655440000', completed: true },
       { type: 'body', metatype: UpdateSkillProgressDto },

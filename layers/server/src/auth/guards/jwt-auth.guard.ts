@@ -12,7 +12,10 @@ import { Role } from '@prisma/client';
 import type { EnvConfig } from '../../config/env.validation.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { RedisService } from '../../redis/redis.service.js';
-import { AUTH_BLACKLIST_PREFIX } from '../auth.constants.js';
+import {
+  AUTH_BLACKLIST_PREFIX,
+  AUTH_USER_REVOKED_BEFORE_PREFIX,
+} from '../auth.constants.js';
 import type { AuthenticatedUser, JwtPayload } from '../auth.types.js';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator.js';
 
@@ -78,6 +81,22 @@ export class JwtAuthGuard implements CanActivate {
 
     if (isBlacklisted) {
       throw new UnauthorizedException('Token has been revoked');
+    }
+
+    const revokedBeforeKey = `${AUTH_USER_REVOKED_BEFORE_PREFIX}${payload.sub}`;
+    const revokedBeforeRaw =
+      typeof this.redisService.getValue === 'function'
+        ? await this.redisService.getValue(revokedBeforeKey)
+        : await this.redisService.getClient().get(revokedBeforeKey);
+
+    if (revokedBeforeRaw !== null && revokedBeforeRaw !== undefined) {
+      const revokedBefore = Number(revokedBeforeRaw);
+      if (
+        Number.isFinite(revokedBefore) &&
+        (payload.iat === undefined || payload.iat <= revokedBefore)
+      ) {
+        throw new UnauthorizedException('Session has been revoked due to security policy');
+      }
     }
 
     request.user = {

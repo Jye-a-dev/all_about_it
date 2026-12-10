@@ -13,7 +13,7 @@
   },
   "reservedPorts": [7000, 8000, 9000],
   "reservedPortVars": ["DESKTOP_PORT", "MOBILE_PORT", "BLOCKCHAIN_PORT"],
-  "local_dev_only": ["DEV_ADMIN_EMAIL", "DEV_ADMIN_PASSWORD"],
+  "local_dev_only": ["DEV_ADMIN_EMAIL", "DEV_ADMIN_PASSWORD", "DEV_BASIC_PASSWORD"],
   "placeholderPatterns": ["change_me", "[PROJECT-REF]", "[PASSWORD]", "your_"],
   "layers": {
     "root": {
@@ -51,8 +51,7 @@
           "SMTP_PASS",
           "SMTP_FROM",
           "CLIENT_PORTAL_URL",
-          "TOKEN_ENCRYPTION_KEY",
-          "DEV_BASIC_PASSWORD"
+          "TOKEN_ENCRYPTION_KEY"
         ],
         "T-006_T-007_cms_sync": [
           "GOOGLE_SERVICE_ACCOUNT_JSON_BASE64",
@@ -91,8 +90,7 @@
           "SMTP_PASS",
           "SMTP_FROM",
           "CLIENT_PORTAL_URL",
-          "TOKEN_ENCRYPTION_KEY",
-          "DEV_BASIC_PASSWORD"
+          "TOKEN_ENCRYPTION_KEY"
         ],
         "T-006_T-007_cms_sync": [
           "GOOGLE_SERVICE_ACCOUNT_JSON_BASE64",

@@ -286,6 +286,14 @@ export const envSchema = z
       });
     }
 
+    if (data.DEV_BASIC_PASSWORD.trim().length > 0) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['DEV_BASIC_PASSWORD'],
+        message: 'DEV_BASIC_PASSWORD must not be set in production',
+      });
+    }
+
     if (data.EMBEDDING_PROVIDER !== 'disabled') {
       const effectiveEmbeddingKey = (data.EMBEDDING_API_KEY || data.LLM_API_KEY).trim();
       if (!effectiveEmbeddingKey) {

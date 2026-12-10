@@ -62,11 +62,15 @@ export class TokenCryptoService {
       throw new Error('Invalid encrypted token metadata length');
     }
 
-    const decipher = createDecipheriv(ALGORITHM, this.key, iv, {
-      authTagLength: AUTH_TAG_LENGTH,
-    });
-    decipher.setAuthTag(authTag);
+    try {
+      const decipher = createDecipheriv(ALGORITHM, this.key, iv, {
+        authTagLength: AUTH_TAG_LENGTH,
+      });
+      decipher.setAuthTag(authTag);
 
-    return Buffer.concat([decipher.update(encrypted), decipher.final()]).toString('utf8');
+      return Buffer.concat([decipher.update(encrypted), decipher.final()]).toString('utf8');
+    } catch {
+      throw new Error('Failed to decrypt token payload');
+    }
   }
 }

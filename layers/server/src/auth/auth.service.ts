@@ -18,6 +18,9 @@ import {
   AUTH_BLACKLIST_PREFIX,
   AUTH_OAUTH_STATE_PREFIX,
   AUTH_OAUTH_STATE_TTL_SECONDS,
+  AUTH_REFRESH_MAX_TTL_SECONDS,
+  AUTH_REFRESH_USED_PREFIX,
+  AUTH_USER_REVOKED_BEFORE_PREFIX,
   GITHUB_OAUTH_SCOPE,
   GOOGLE_OAUTH_SCOPE,
 } from './auth.constants.js';
@@ -537,20 +540,35 @@ export class AuthService {
       throw new UnauthorizedException('Malformed refresh token payload');
     }
 
-    const blacklistKey = `${AUTH_BLACKLIST_PREFIX}${payload.jti}`;
-    const isBlacklisted =
-      typeof this.redisService.getValue === 'function'
-        ? await this.redisService.getValue(blacklistKey)
-        : await this.redisService.getClient().get(blacklistKey);
-    if (isBlacklisted) {
-      throw new UnauthorizedException('Refresh token has been revoked');
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    const usedKey = `${AUTH_REFRESH_USED_PREFIX}${payload.jti}`;
+    const usedByUserId = await this.getRedisKey(usedKey);
+    if (usedByUserId) {
+      const revokedBeforeKey = `${AUTH_USER_REVOKED_BEFORE_PREFIX}${payload.sub}`;
+      await this.setRedisKey(revokedBeforeKey, String(nowSeconds), AUTH_REFRESH_MAX_TTL_SECONDS);
+      this.logger.warn(`Security alert [REFRESH_TOKEN_REUSED]: userId=${payload.sub}`);
+      throw new UnauthorizedException({
+        message: 'Refresh token reuse detected; all active sessions have been revoked',
+        error: 'REFRESH_TOKEN_REUSED',
+      });
     }
 
-    const remainingTtl = Math.max(1, payload.exp - Math.floor(Date.now() / 1000));
-    if (typeof this.redisService.setValue === 'function') {
-      await this.redisService.setValue(blacklistKey, '1', remainingTtl);
-    } else {
-      await this.redisService.getClient().set(blacklistKey, '1', 'EX', remainingTtl);
+    const revokedBeforeKey = `${AUTH_USER_REVOKED_BEFORE_PREFIX}${payload.sub}`;
+    const revokedBeforeRaw = await this.getRedisKey(revokedBeforeKey);
+    if (revokedBeforeRaw !== null && revokedBeforeRaw !== undefined) {
+      const revokedBefore = Number(revokedBeforeRaw);
+      if (
+        Number.isFinite(revokedBefore) &&
+        (payload.iat === undefined || payload.iat <= revokedBefore)
+      ) {
+        throw new UnauthorizedException('Session has been revoked due to security policy');
+      }
+    }
+
+    const blacklistKey = `${AUTH_BLACKLIST_PREFIX}${payload.jti}`;
+    const isBlacklisted = await this.getRedisKey(blacklistKey);
+    if (isBlacklisted) {
+      throw new UnauthorizedException('Refresh token has been revoked');
     }
 
     const user = await this.prismaService.user.findUnique({
@@ -561,7 +579,25 @@ export class AuthService {
       throw new UnauthorizedException('User no longer exists');
     }
 
+    const remainingTtl = Math.max(1, payload.exp - nowSeconds);
+    await this.setRedisKey(usedKey, payload.sub, remainingTtl);
+
     return this.issueTokenPair(user);
+  }
+
+  private async getRedisKey(key: string): Promise<string | null> {
+    if (typeof this.redisService.getValue === 'function') {
+      return this.redisService.getValue(key);
+    }
+    return this.redisService.getClient().get(key);
+  }
+
+  private async setRedisKey(key: string, value: string, ttlSeconds: number): Promise<void> {
+    if (typeof this.redisService.setValue === 'function') {
+      await this.redisService.setValue(key, value, ttlSeconds);
+      return;
+    }
+    await this.redisService.getClient().set(key, value, 'EX', Math.max(1, Math.floor(ttlSeconds)));
   }
 
   async logout(user: AuthenticatedUser, refreshToken?: string): Promise<{ loggedOut: boolean }> {
