@@ -8,14 +8,13 @@ import {
   useRef,
   useState,
 } from "react";
+import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { AlertCircle, Calculator, RefreshCw } from "lucide-react";
-import { ArchitectureTopologyPreview } from "@/components/calculator/architecture-topology-preview";
 import { CalculatorConfigurator } from "@/components/calculator/calculator-configurator";
 import { CalculatorResults } from "@/components/calculator/calculator-results";
-import { GeneratedBlueprintPanel } from "@/components/calculator/generated-blueprint-panel";
-import { SavePresetModal } from "@/components/calculator/save-preset-modal";
 import { Button } from "@/components/ui/button";
+import { CALCULATOR_COPY } from "@/constants/copy";
 import { useDebounce } from "@/hooks/useDebounce";
 import {
   estimateArchitecture,
@@ -32,10 +31,28 @@ import type {
 } from "@/types/calculator";
 import type { TechStackItem } from "@/types/skills";
 
+const ArchitectureTopologyPreview = dynamic(() =>
+  import("@/components/calculator/architecture-topology-preview").then(
+    (mod) => mod.ArchitectureTopologyPreview
+  )
+);
+
+const GeneratedBlueprintPanel = dynamic(() =>
+  import("@/components/calculator/generated-blueprint-panel").then(
+    (mod) => mod.GeneratedBlueprintPanel
+  )
+);
+
+const SavePresetModal = dynamic(() =>
+  import("@/components/calculator/save-preset-modal").then(
+    (mod) => mod.SavePresetModal
+  )
+);
+
 function CalculatorLoadingSkeleton() {
   return (
     <div
-      aria-label="Đang tải Calculator"
+      aria-label={CALCULATOR_COPY.loadingAriaLabel}
       className="space-y-4"
     >
       <div className="h-44 w-full animate-pulse rounded-2xl border border-zinc-200 bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900" />
@@ -261,18 +278,17 @@ function CalculatorWorkspace() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+      <header className="workbench-reveal flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="space-y-2">
           <div className="inline-flex items-center gap-2 rounded-full border border-zinc-200 bg-zinc-50 px-3 py-1 text-xs font-medium text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
             <Calculator className="h-3.5 w-3.5" />
-            <span>SCR-03 · Visual Architecture Calculator &amp; Presets</span>
+            <span>{CALCULATOR_COPY.badge}</span>
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-zinc-950 sm:text-3xl dark:text-zinc-50">
-            Tính toán Kiến trúc 7 Tầng &amp; Lưu Preset
+            {CALCULATOR_COPY.heading}
           </h1>
           <p className="max-w-3xl text-sm text-zinc-600 dark:text-zinc-400">
-            Chọn quy mô dự án, kéo thả TechStack vào từng tầng khóa cứng Port,
-            kiểm tra xung đột / cảnh báo over-engineering và xuất lệnh CLI.
+            {CALCULATOR_COPY.subtitle}
           </p>
           {registry?.versionHash ? (
             <p className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
@@ -302,7 +318,7 @@ function CalculatorWorkspace() {
               <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
               <div>
                 <p className="font-semibold">
-                  Không thể tải dữ liệu Calculator
+                  {CALCULATOR_COPY.loadErrorTitle}
                 </p>
                 <p className="mt-0.5 text-xs opacity-90">{loadError}</p>
               </div>
@@ -312,22 +328,22 @@ function CalculatorWorkspace() {
               variant="outline"
               size="sm"
               onClick={() => void loadData()}
-              className="gap-1.5 self-start"
+              className="min-h-[44px] gap-1.5 self-start"
             >
               <RefreshCw className="h-3.5 w-3.5" />
-              <span>Retry</span>
+              <span>{CALCULATOR_COPY.retryLabel}</span>
             </Button>
           </div>
         </div>
       ) : isEmptyDatabase ? (
         <div className="rounded-2xl border border-dashed border-zinc-300 bg-zinc-50/70 p-8 text-center dark:border-zinc-800 dark:bg-zinc-900/40">
           <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-            Chưa có dữ liệu TechStack hoặc Tổ hợp trong hệ thống
+            {CALCULATOR_COPY.emptyTitle}
           </p>
           <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
-            Admin cần chạy đồng bộ 1 chiều từ Google Sheets/Drive CMS (
-            <code className="font-mono">POST /api/v1/admin/sync</code>) tại
-            trang quản trị để nạp danh mục công nghệ.
+            {CALCULATOR_COPY.emptyDescriptionPrefix}
+            <code className="font-mono">POST /api/v1/admin/sync</code>
+            {CALCULATOR_COPY.emptyDescriptionSuffix}
           </p>
         </div>
       ) : (

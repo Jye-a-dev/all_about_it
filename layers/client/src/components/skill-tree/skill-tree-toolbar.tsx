@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SKILL_TREE_COPY } from "@/constants/copy";
 import type { SkillProgressSummary } from "@/types/skills";
 import { cn } from "@/utils/cn";
 import {
@@ -89,9 +90,9 @@ export function SkillTreeToolbar({
             className="h-2.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800"
           >
             <div
-              className="h-full rounded-full bg-emerald-500 transition-all duration-300"
+              className="h-full w-full origin-left rounded-full bg-emerald-500 transition-transform duration-300 ease-out"
               style={{
-                width: `${Math.min(100, Math.max(0, summary.progressPercent))}%`,
+                transform: `scaleX(${Math.min(100, Math.max(0, summary.progressPercent)) / 100})`,
               }}
             />
           </div>
@@ -100,20 +101,20 @@ export function SkillTreeToolbar({
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-3 text-xs dark:border-blue-900/60 dark:bg-blue-950/30">
           <div className="space-y-0.5">
             <p className="font-semibold text-blue-950 dark:text-blue-100">
-              Chế độ xem tự do (Guest) — {summary.totalNodes} bài học kỹ năng
+              {SKILL_TREE_COPY.guestBannerTitle} — {summary.totalNodes} bài học kỹ năng
             </p>
             <p className="text-blue-800/80 dark:text-blue-200/80">
-              Đăng nhập GitHub để lưu tiến độ học tập cá nhân trên cây tri thức.
+              {SKILL_TREE_COPY.guestBannerSubtitle}
             </p>
           </div>
           <Button
             type="button"
             size="sm"
             onClick={onLogin}
-            className="gap-1.5"
+            className="min-h-[44px] gap-1.5"
           >
             <LogIn className="h-3.5 w-3.5" />
-            <span>Đăng nhập GitHub</span>
+            <span>{SKILL_TREE_COPY.signInGithubButton}</span>
           </Button>
         </div>
       )}
@@ -156,8 +157,8 @@ export function SkillTreeToolbar({
               type="search"
               value={search}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="Tìm tên, category, slug..."
-              aria-label="Tìm kiếm kỹ năng"
+              placeholder={SKILL_TREE_COPY.searchPlaceholder}
+              aria-label={SKILL_TREE_COPY.searchAriaLabel}
               className="pl-9 text-xs"
             />
           </div>
@@ -170,7 +171,7 @@ export function SkillTreeToolbar({
             className="gap-1 text-xs"
           >
             <ChevronsUpDown className="h-3.5 w-3.5" />
-            <span>Mở tất cả</span>
+            <span>{SKILL_TREE_COPY.expandAllLabel}</span>
           </Button>
           <Button
             type="button"
@@ -180,7 +181,7 @@ export function SkillTreeToolbar({
             className="gap-1 text-xs"
           >
             <ChevronsDownUp className="h-3.5 w-3.5" />
-            <span>Thu gọn</span>
+            <span>{SKILL_TREE_COPY.collapseAllLabel}</span>
           </Button>
         </div>
       </div>
@@ -224,7 +225,7 @@ export function SkillTreeToolbar({
               className="inline-flex items-center gap-1 rounded-full border border-zinc-300 px-2.5 py-1 text-xs font-medium text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
             >
               <X className="h-3 w-3" />
-              <span>Xóa lọc màu</span>
+              <span>{SKILL_TREE_COPY.clearColorLabel}</span>
             </button>
           ) : null}
         </div>

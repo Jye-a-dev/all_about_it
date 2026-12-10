@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type DragEvent } from "react";
+import { memo, useCallback, useMemo, useState, type DragEvent } from "react";
 import { GripVertical, Layers, Search, Sparkles, Trash2 } from "lucide-react";
 import {
   SCALE_OPTIONS,
@@ -9,6 +9,7 @@ import {
 } from "@/components/calculator/calculator-constants";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { CALCULATOR_COPY } from "@/constants/copy";
 import type {
   CalculatorScale,
   TrafficTier,
@@ -33,6 +34,59 @@ export interface CalculatorConfiguratorProps {
   onClearLayer: (layer: string) => void;
   onApplyCombination: (combo: ValidatedCombination) => void;
 }
+
+interface StackCardItemProps {
+  stack: TechStackItem;
+  isSelected: boolean;
+  onDragStart: (event: DragEvent<HTMLDivElement>, stack: TechStackItem) => void;
+  onAssign: (layer: string, stack: TechStackItem) => void;
+}
+
+const StackCardItem = memo(function StackCardItem({
+  stack,
+  isSelected,
+  onDragStart,
+  onAssign,
+}: StackCardItemProps) {
+  return (
+    <div
+      draggable
+      onDragStart={(e) => onDragStart(e, stack)}
+      data-testid={`stack-card-${stack.slug}`}
+      className={cn(
+        "workbench-card-interactive flex cursor-grab items-center justify-between gap-2 rounded-xl border p-2.5 text-xs active:cursor-grabbing",
+        isSelected
+          ? "border-emerald-500 bg-emerald-50/70 dark:border-emerald-700 dark:bg-emerald-950/30"
+          : "border-zinc-200 bg-zinc-50/60 hover:border-zinc-400 dark:border-zinc-800 dark:bg-zinc-900/50 dark:hover:border-zinc-600"
+      )}
+    >
+      <div className="flex min-w-0 items-center gap-2">
+        <GripVertical className="h-4 w-4 shrink-0 text-zinc-400" />
+        <div className="min-w-0">
+          <p className="truncate font-semibold text-zinc-900 dark:text-zinc-100">
+            {stack.name}
+          </p>
+          <p className="truncate font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+            {stack.layer}
+            {stack.defaultPort !== null ? ` · :${stack.defaultPort}` : " · N/A"}
+            {stack.language ? ` · ${stack.language}` : ""}
+          </p>
+        </div>
+      </div>
+      <Button
+        type="button"
+        variant={isSelected ? "secondary" : "outline"}
+        size="sm"
+        onClick={() => onAssign(stack.layer.toLowerCase(), stack)}
+        aria-label={`Chọn ${stack.name} vào tầng ${stack.layer}`}
+      >
+        {isSelected
+          ? CALCULATOR_COPY.configurator.selectedLabel
+          : CALCULATOR_COPY.configurator.chooseLabel}
+      </Button>
+    </div>
+  );
+});
 
 export function CalculatorConfigurator({
   scale,
@@ -109,18 +163,18 @@ export function CalculatorConfigurator({
       .slice(0, 6);
   }, [combinations, field]);
 
-  const handleDragStart = (
-    event: DragEvent<HTMLDivElement>,
-    stack: TechStackItem
-  ) => {
-    setDropError(null);
-    event.dataTransfer.setData("text/plain", stack.slug);
-    event.dataTransfer.setData(
-      "application/x-allaboutit-stack",
-      JSON.stringify({ slug: stack.slug, layer: stack.layer.toLowerCase() })
-    );
-    event.dataTransfer.effectAllowed = "copy";
-  };
+  const handleDragStart = useCallback(
+    (event: DragEvent<HTMLDivElement>, stack: TechStackItem) => {
+      setDropError(null);
+      event.dataTransfer.setData("text/plain", stack.slug);
+      event.dataTransfer.setData(
+        "application/x-allaboutit-stack",
+        JSON.stringify({ slug: stack.slug, layer: stack.layer.toLowerCase() })
+      );
+      event.dataTransfer.effectAllowed = "copy";
+    },
+    []
+  );
 
   const handleDropOnLayer = (
     event: DragEvent<HTMLDivElement>,
@@ -170,17 +224,16 @@ export function CalculatorConfigurator({
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
-              1. Bối cảnh &amp; Quy mô dự án (Scale)
+              {CALCULATOR_COPY.configurator.scaleHeading}
             </h2>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Chọn quy mô thực tế để hệ thống tự kiểm soát ngưỡng chống
-              over-engineering.
+              {CALCULATOR_COPY.configurator.scaleSubtitle}
             </p>
           </div>
           <span className="rounded-full bg-zinc-100 px-2.5 py-1 text-xs font-medium text-zinc-700 dark:bg-zinc-900 dark:text-zinc-300">
             {activeScaleSpec.isCompact
-              ? "Chế độ Tinh gọn (<= 3 tầng)"
-              : "Chế độ Đầy đủ (7-Layer + AI)"}
+              ? CALCULATOR_COPY.configurator.compactBadge
+              : CALCULATOR_COPY.configurator.fullBadge}
           </span>
         </div>
 
@@ -344,11 +397,10 @@ export function CalculatorConfigurator({
             <Layers className="h-4 w-4 text-zinc-700 dark:text-zinc-300" />
             <div>
               <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
-                2. Kéo thả hoặc Chọn TechStack theo Tầng
+                {CALCULATOR_COPY.configurator.slotsHeading}
               </h2>
               <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                Kéo thẻ TechStack vào khe tầng tương ứng hoặc dùng menu chọn
-                trực tiếp.
+                {CALCULATOR_COPY.configurator.slotsSubtitle}
               </p>
             </div>
           </div>
@@ -403,52 +455,18 @@ export function CalculatorConfigurator({
                   Không tìm thấy TechStack phù hợp.
                 </p>
               ) : (
-                filteredStacks.map((stack) => {
-                  const isSelected =
-                    selectedByLayer[stack.layer.toLowerCase()]?.slug ===
-                    stack.slug;
-                  return (
-                    <div
-                      key={stack.slug}
-                      draggable
-                      onDragStart={(e) => handleDragStart(e, stack)}
-                      data-testid={`stack-card-${stack.slug}`}
-                      className={cn(
-                        "flex cursor-grab items-center justify-between gap-2 rounded-xl border p-2.5 text-xs transition-colors active:cursor-grabbing",
-                        isSelected
-                          ? "border-emerald-500 bg-emerald-50/70 dark:border-emerald-700 dark:bg-emerald-950/30"
-                          : "border-zinc-200 bg-zinc-50/60 hover:border-zinc-400 dark:border-zinc-800 dark:bg-zinc-900/50 dark:hover:border-zinc-600"
-                      )}
-                    >
-                      <div className="flex min-w-0 items-center gap-2">
-                        <GripVertical className="h-4 w-4 shrink-0 text-zinc-400" />
-                        <div className="min-w-0">
-                          <p className="truncate font-semibold text-zinc-900 dark:text-zinc-100">
-                            {stack.name}
-                          </p>
-                          <p className="truncate font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
-                            {stack.layer}
-                            {stack.defaultPort !== null
-                              ? ` · :${stack.defaultPort}`
-                              : " · N/A"}
-                            {stack.language ? ` · ${stack.language}` : ""}
-                          </p>
-                        </div>
-                      </div>
-                      <Button
-                        type="button"
-                        variant={isSelected ? "secondary" : "outline"}
-                        size="sm"
-                        onClick={() =>
-                          onAssignStack(stack.layer.toLowerCase(), stack)
-                        }
-                        aria-label={`Chọn ${stack.name} vào tầng ${stack.layer}`}
-                      >
-                        {isSelected ? "Đang chọn" : "Chọn"}
-                      </Button>
-                    </div>
-                  );
-                })
+                filteredStacks.map((stack) => (
+                  <StackCardItem
+                    key={stack.slug}
+                    stack={stack}
+                    isSelected={
+                      selectedByLayer[stack.layer.toLowerCase()]?.slug ===
+                      stack.slug
+                    }
+                    onDragStart={handleDragStart}
+                    onAssign={onAssignStack}
+                  />
+                ))
               )}
             </div>
           </div>

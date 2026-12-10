@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SKILL_TREE_COPY } from "@/constants/copy";
 import { fetchSkillNodeDetail, fetchTechStacks } from "@/lib/skills-api";
 import type {
   SkillNodeDetail,
@@ -117,7 +118,7 @@ export function SkillNodeDrawer({
         aria-modal="true"
         aria-labelledby="skill-drawer-title"
         onClick={(e) => e.stopPropagation()}
-        className="flex h-full w-full max-w-2xl flex-col border-l border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-950"
+        className="workbench-drawer-in flex h-full w-full max-w-2xl flex-col border-l border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-950"
       >
         {/* Header */}
         <header className="flex items-start justify-between gap-4 border-b border-zinc-200 px-5 py-4 dark:border-zinc-800">
@@ -151,8 +152,8 @@ export function SkillNodeDrawer({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Đóng chi tiết bài học"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-zinc-200 text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:border-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
+            aria-label={SKILL_TREE_COPY.drawer.closeAriaLabel}
+            className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-zinc-200 text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:border-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
           >
             <X className="h-4 w-4" />
           </button>
@@ -199,11 +200,11 @@ export function SkillNodeDrawer({
             className="space-y-3 border-t border-zinc-200 pt-5 dark:border-zinc-800"
           >
             <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-              Tech Stack & Template liên quan
+              {SKILL_TREE_COPY.drawer.relatedStacksTitle}
             </h3>
             {relatedStacks.length === 0 ? (
               <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                Chưa có Tech Stack gợi ý khớp trực tiếp với node này.
+                {SKILL_TREE_COPY.drawer.noRelatedStacks}
               </p>
             ) : (
               <div className="grid gap-2.5 sm:grid-cols-2">

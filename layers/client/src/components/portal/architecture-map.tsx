@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import {
   Activity,
   AlertCircle,
@@ -12,6 +12,8 @@ import {
   Server,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ARCHITECTURE_MAP_COPY } from "@/constants/copy";
+import { useWorkbenchSpotlight } from "@/hooks/use-workbench-spotlight";
 import { fetchActiveRegistry, fetchSystemHealth } from "@/lib/portal-api";
 import type { ActiveRegistryResponse, HealthStatus } from "@/types/portal";
 import { cn } from "@/utils/cn";
@@ -122,6 +124,7 @@ export const RESERVED_V01_PORTS = [
 ] as const;
 
 export function ArchitectureMap() {
+  const spotlightRef = useWorkbenchSpotlight<HTMLDivElement>();
   const [selectedId, setSelectedId] = useState<string>(
     ARCHITECTURE_LAYERS[0].id
   );
@@ -194,11 +197,10 @@ export function ArchitectureMap() {
             id="architecture-map-heading"
             className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100"
           >
-            Sơ đồ Kiến trúc 7 Tầng Tương tác
+            {ARCHITECTURE_MAP_COPY.heading}
           </h2>
-          <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-            Chọn từng tầng để kiểm tra cổng khóa cứng, công nghệ lõi, phân vùng
-            mạng và trạng thái thực tế từ hệ thống.
+          <p className="mt-1 max-w-2xl text-sm text-zinc-600 dark:text-zinc-400">
+            {ARCHITECTURE_MAP_COPY.subtitle}
           </p>
         </div>
 
@@ -224,7 +226,7 @@ export function ArchitectureMap() {
           aria-label="7-Layer Architecture Selector"
           className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:col-span-5 lg:grid-cols-1"
         >
-          {ARCHITECTURE_LAYERS.map((layer) => {
+          {ARCHITECTURE_LAYERS.map((layer, index) => {
             const isSelected = layer.id === selectedLayer.id;
             return (
               <button
@@ -233,8 +235,9 @@ export function ArchitectureMap() {
                 role="tab"
                 aria-selected={isSelected}
                 onClick={() => setSelectedId(layer.id)}
+                style={{ "--stagger-index": index } as CSSProperties}
                 className={cn(
-                  "flex min-h-13 cursor-pointer items-center justify-between rounded-xl border px-4 py-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:outline-none",
+                  "workbench-stagger workbench-card-interactive flex min-h-13 cursor-pointer items-center justify-between rounded-xl border px-4 py-3 text-left focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:outline-none",
                   isSelected
                     ? "border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900"
                     : "border-zinc-200 bg-white text-zinc-900 hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:border-zinc-700 dark:hover:bg-zinc-800/70"
@@ -284,9 +287,10 @@ export function ArchitectureMap() {
 
         {/* Layer Detail + Live Telemetry Panel */}
         <div
+          ref={spotlightRef}
           role="tabpanel"
           aria-label={selectedLayer.name}
-          className="flex flex-col justify-between rounded-2xl border border-zinc-200 bg-white p-6 shadow-xs lg:col-span-7 dark:border-zinc-800 dark:bg-zinc-900"
+          className="workbench-spotlight workbench-panel-in flex flex-col justify-between rounded-2xl border border-zinc-200 bg-white p-6 shadow-xs lg:col-span-7 dark:border-zinc-800 dark:bg-zinc-900"
         >
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 pb-4 dark:border-zinc-800">
@@ -306,7 +310,7 @@ export function ArchitectureMap() {
               <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-zinc-950/60">
                 <dt className="flex items-center gap-1.5 text-xs font-medium text-zinc-500 dark:text-zinc-400">
                   <Server className="h-3.5 w-3.5" />
-                  <span>Công nghệ lõi</span>
+                  <span>{ARCHITECTURE_MAP_COPY.coreTechLabel}</span>
                 </dt>
                 <dd className="mt-1.5 text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                   {selectedLayer.coreTech}
@@ -316,7 +320,7 @@ export function ArchitectureMap() {
               <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-zinc-950/60">
                 <dt className="flex items-center gap-1.5 text-xs font-medium text-zinc-500 dark:text-zinc-400">
                   <Network className="h-3.5 w-3.5" />
-                  <span>Phân vùng mạng</span>
+                  <span>{ARCHITECTURE_MAP_COPY.networkZoneLabel}</span>
                 </dt>
                 <dd className="mt-1.5 font-mono text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                   {selectedLayer.networkZone}
@@ -326,7 +330,7 @@ export function ArchitectureMap() {
 
             <div className="mt-4 rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-zinc-950/60">
               <div className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                Quy tắc luồng dữ liệu &amp; cô lập
+                {ARCHITECTURE_MAP_COPY.dataFlowLabel}
               </div>
               <p className="mt-1.5 text-sm leading-relaxed text-zinc-700 dark:text-zinc-300">
                 {selectedLayer.dataFlowRule}
@@ -339,7 +343,7 @@ export function ArchitectureMap() {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-xs font-semibold tracking-wide text-zinc-600 uppercase dark:text-zinc-400">
                 <Activity className="h-3.5 w-3.5" />
-                <span>Trạng thái thực tế (/api/health &amp; /api/v1/registry)</span>
+                <span>{ARCHITECTURE_MAP_COPY.telemetryHeading}</span>
               </div>
               <Button
                 type="button"
@@ -347,12 +351,12 @@ export function ArchitectureMap() {
                 size="sm"
                 onClick={() => void loadTelemetry()}
                 disabled={isLoading}
-                className="min-h-9 gap-1.5 text-xs"
+                className="min-h-11 gap-1.5 text-xs"
               >
                 <RefreshCw
                   className={cn("h-3.5 w-3.5", isLoading && "animate-spin")}
                 />
-                <span>Làm mới</span>
+                <span>{ARCHITECTURE_MAP_COPY.refreshLabel}</span>
               </Button>
             </div>
 

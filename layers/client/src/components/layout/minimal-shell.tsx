@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { Layers } from "lucide-react";
+import { APP_COPY } from "@/constants/copy";
 
 export interface MinimalShellProps {
   statusCode?: string;
@@ -23,22 +24,22 @@ export function MinimalShell({
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4 sm:px-6">
           <Link
             href="/"
-            className="inline-flex min-h-[44px] items-center gap-2.5 text-sm font-semibold tracking-tight text-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:outline-none dark:text-zinc-100 dark:focus-visible:ring-zinc-100"
+            className="inline-flex min-h-11 items-center gap-2.5 text-sm font-semibold tracking-tight text-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:outline-none dark:text-zinc-100 dark:focus-visible:ring-zinc-100"
           >
             <span className="flex h-6 w-6 items-center justify-center rounded border border-zinc-300 bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900">
               <Layers className="h-3.5 w-3.5 text-zinc-800 dark:text-zinc-200" />
             </span>
-            <span>AllAboutIT</span>
+            <span>{APP_COPY.brandName}</span>
             <span className="rounded border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 font-mono text-[11px] font-normal text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
-              v0.0.1
+              {APP_COPY.version}
             </span>
           </Link>
 
           <Link
             href="/"
-            className="inline-flex min-h-[44px] items-center text-xs font-medium text-zinc-600 transition-colors hover:text-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:outline-none dark:text-zinc-400 dark:hover:text-zinc-100 dark:focus-visible:ring-zinc-100"
+            className="inline-flex min-h-11 items-center text-xs font-medium text-zinc-600 transition-colors hover:text-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:outline-none dark:text-zinc-400 dark:hover:text-zinc-100 dark:focus-visible:ring-zinc-100"
           >
-            Cổng chính
+            {APP_COPY.minimalShell.homeLink}
           </Link>
         </div>
       </header>

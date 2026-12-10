@@ -7,9 +7,9 @@ import {
   useMemo,
   useState,
 } from "react";
+import dynamic from "next/dynamic";
 import { AlertCircle, BookOpen, RefreshCw } from "lucide-react";
 import { Can } from "@/components/auth";
-import { SkillNodeDrawer } from "@/components/skill-tree/skill-node-drawer";
 import { SkillTreeToolbar } from "@/components/skill-tree/skill-tree-toolbar";
 import {
   applyOptimisticProgress,
@@ -20,9 +20,16 @@ import {
 } from "@/components/skill-tree/skill-tree-utils";
 import { SkillTreeView } from "@/components/skill-tree/skill-tree-view";
 import { Button } from "@/components/ui/button";
+import { SKILL_TREE_COPY } from "@/constants/copy";
 import { fetchSkillTree, updateSkillProgress } from "@/lib/skills-api";
 import { useAuth } from "@/providers/auth-provider";
 import type { SkillTreeNode, SkillTreeResponse } from "@/types/skills";
+
+const SkillNodeDrawer = dynamic(() =>
+  import("@/components/skill-tree/skill-node-drawer").then(
+    (mod) => mod.SkillNodeDrawer
+  )
+);
 
 export default function SkillTreePage() {
   const { isAuthenticated, openAuthModal } = useAuth();
@@ -142,6 +149,14 @@ export default function SkillTreePage() {
     setExpandedIds(new Set());
   }, []);
 
+  const handleSelectNode = useCallback((node: SkillTreeNode) => {
+    setSelectedNodeId(node.id);
+  }, []);
+
+  const handleCloseDrawer = useCallback(() => {
+    setSelectedNodeId(null);
+  }, []);
+
   const handleToggleComplete = useCallback(
     async (node: SkillTreeNode) => {
       if (!isAuthenticated) {
@@ -189,18 +204,16 @@ export default function SkillTreePage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
-      <header className="space-y-2">
+      <header className="workbench-reveal space-y-2">
         <div className="inline-flex items-center gap-2 rounded-full border border-zinc-200 bg-zinc-50 px-3 py-1 text-xs font-medium text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
           <BookOpen className="h-3.5 w-3.5" />
-          <span>SCR-02 · Knowledge & Programming Skill Tree</span>
+          <span>{SKILL_TREE_COPY.badge}</span>
         </div>
         <h1 className="text-2xl font-bold tracking-tight text-zinc-950 sm:text-3xl dark:text-zinc-50">
-          Cây Tri Thức & Kỹ Năng Tự Học
+          {SKILL_TREE_COPY.heading}
         </h1>
         <p className="max-w-3xl text-sm text-zinc-600 dark:text-zinc-400">
-          Khám phá lộ trình tự do giữa Knowledge và Programming Language. Không
-          khóa điều kiện tiên quyết — bạn có thể đọc tài liệu và tự đánh dấu
-          tiến độ ở bất kỳ nhánh kỹ năng nào.
+          {SKILL_TREE_COPY.subtitle}
         </p>
       </header>
 
@@ -226,23 +239,22 @@ export default function SkillTreePage() {
         permission="skills:progress"
         fallback={
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-zinc-200 bg-white px-4 py-3 text-xs text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
-            <span>
-              Chế độ chỉ đọc (GUEST). Đăng nhập để lưu tiến độ tự học cá nhân.
-            </span>
+            <span>{SKILL_TREE_COPY.guestStatusBanner}</span>
             <Button
               type="button"
               variant="outline"
               size="sm"
               onClick={handlePromptLogin}
-              className="min-h-[36px]"
+              className="min-h-[44px]"
             >
-              Đăng nhập
+              {SKILL_TREE_COPY.signInButton}
             </Button>
           </div>
         }
       >
         <div className="rounded-lg border border-zinc-200 bg-white px-4 py-2.5 text-xs text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
-          Trạng thái: Đã mở khóa đánh dấu tiến độ tự học (<code className="font-mono">skills:progress</code>).
+          {SKILL_TREE_COPY.memberStatusPrefix} (
+          <code className="font-mono">skills:progress</code>).
         </div>
       </Can>
 
@@ -267,7 +279,7 @@ export default function SkillTreePage() {
 
       {isLoading ? (
         <div
-          aria-label="Đang tải Skill Tree"
+          aria-label={SKILL_TREE_COPY.loadingAriaLabel}
           className="space-y-3"
         >
           {[1, 2, 3, 4].map((idx) => (
@@ -287,7 +299,7 @@ export default function SkillTreePage() {
               <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
               <div>
                 <p className="font-semibold">
-                  Không thể tải cây kỹ năng
+                  {SKILL_TREE_COPY.loadErrorTitle}
                 </p>
                 <p className="mt-0.5 text-xs opacity-90">{loadError}</p>
               </div>
@@ -297,28 +309,28 @@ export default function SkillTreePage() {
               variant="outline"
               size="sm"
               onClick={() => void loadTree()}
-              className="gap-1.5 self-start"
+              className="min-h-[44px] gap-1.5 self-start"
             >
               <RefreshCw className="h-3.5 w-3.5" />
-              <span>Retry</span>
+              <span>{SKILL_TREE_COPY.retryLabel}</span>
             </Button>
           </div>
         </div>
       ) : !treeData || treeData.tracks.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-zinc-300 bg-zinc-50/70 p-8 text-center dark:border-zinc-800 dark:bg-zinc-900/40">
           <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-            Chưa có dữ liệu Skill Tree trong hệ thống
+            {SKILL_TREE_COPY.emptyTitle}
           </p>
           <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
-            Admin cần chạy đồng bộ 1 chiều từ Google Drive CMS (
-            <code className="font-mono">POST /api/v1/admin/sync</code>) tại
-            trang quản trị để nạp dữ liệu kỹ năng.
+            {SKILL_TREE_COPY.emptyDescriptionPrefix}
+            <code className="font-mono">POST /api/v1/admin/sync</code>
+            {SKILL_TREE_COPY.emptyDescriptionSuffix}
           </p>
         </div>
       ) : filteredTracks.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-zinc-300 bg-zinc-50/70 p-8 text-center dark:border-zinc-800 dark:bg-zinc-900/40">
           <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-            Không tìm thấy kỹ năng phù hợp với bộ lọc hiện tại
+            {SKILL_TREE_COPY.filteredEmptyTitle}
           </p>
           <Button
             type="button"
@@ -329,9 +341,9 @@ export default function SkillTreePage() {
               setByColor(null);
               setSearch("");
             }}
-            className="mt-3"
+            className="mt-3 min-h-[44px]"
           >
-            Xóa bộ lọc
+            {SKILL_TREE_COPY.clearFiltersLabel}
           </Button>
         </div>
       ) : (
@@ -339,24 +351,24 @@ export default function SkillTreePage() {
           tracks={filteredTracks}
           expandedIds={expandedIds}
           onToggleExpand={handleToggleExpand}
-          onSelectNode={(node) => setSelectedNodeId(node.id)}
-          onToggleComplete={(node) => void handleToggleComplete(node)}
+          onSelectNode={handleSelectNode}
+          onToggleComplete={handleToggleComplete}
           pendingNodeIds={pendingNodeIds}
           isAuthenticated={isAuthenticated}
           onLogin={handlePromptLogin}
         />
       )}
 
-      <SkillNodeDrawer
-        node={selectedNode}
-        onClose={() => setSelectedNodeId(null)}
-        onToggleComplete={(node) => void handleToggleComplete(node)}
-        isPendingProgress={
-          selectedNode ? pendingNodeIds.has(selectedNode.id) : false
-        }
-        isAuthenticated={isAuthenticated}
-        onLogin={handlePromptLogin}
-      />
+      {selectedNode ? (
+        <SkillNodeDrawer
+          node={selectedNode}
+          onClose={handleCloseDrawer}
+          onToggleComplete={handleToggleComplete}
+          isPendingProgress={pendingNodeIds.has(selectedNode.id)}
+          isAuthenticated={isAuthenticated}
+          onLogin={handlePromptLogin}
+        />
+      ) : null}
     </div>
   );
 }

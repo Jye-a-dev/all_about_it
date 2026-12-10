@@ -1,13 +1,18 @@
 import type { Metadata } from "next";
-import { AuthModal } from "@/components/auth/auth-modal";
+import dynamic from "next/dynamic";
+import { DevToolsGuard } from "@/components/security/devtools-guard";
+import { APP_COPY } from "@/constants/copy";
 import { AuthProvider } from "@/providers/auth-provider";
 import { QueryProvider } from "@/providers/QueryProvider";
 import "./globals.css";
 
+const AuthModal = dynamic(() =>
+  import("@/components/auth/auth-modal").then((mod) => mod.AuthModal)
+);
+
 export const metadata: Metadata = {
-  title: "AllAboutIT | Web Portal",
-  description:
-    "AllAboutIT 7-Layer Architecture Web Portal, RBAC & Knowledge Platform.",
+  title: APP_COPY.metadata.title,
+  description: APP_COPY.metadata.description,
 };
 
 export default function RootLayout({
@@ -20,8 +25,10 @@ export default function RootLayout({
       <body className="flex min-h-full flex-col bg-zinc-50 text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100">
         <QueryProvider>
           <AuthProvider>
-            {children}
-            <AuthModal />
+            <DevToolsGuard>
+              {children}
+              <AuthModal />
+            </DevToolsGuard>
           </AuthProvider>
         </QueryProvider>
       </body>

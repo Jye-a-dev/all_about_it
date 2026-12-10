@@ -8,6 +8,7 @@ import {
   buildMermaidDiagram,
 } from "@/components/calculator/calculator-constants";
 import { Button } from "@/components/ui/button";
+import { CALCULATOR_COPY } from "@/constants/copy";
 import type { EstimateArchitectureResult } from "@/types/calculator";
 import type { TechStackItem } from "@/types/skills";
 import { cn } from "@/utils/cn";
@@ -49,11 +50,10 @@ export function ArchitectureTopologyPreview({
           <Network className="h-4 w-4 text-zinc-700 dark:text-zinc-300" />
           <div>
             <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
-              Mô phỏng Kiến trúc 7 Tầng &amp; Cổng Port
+              {CALCULATOR_COPY.topology.heading}
             </h2>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Mọi tầng đều khóa cứng cổng Port và cô lập theo vùng mạng
-              edge_net / data_net.
+              {CALCULATOR_COPY.topology.subtitle}
             </p>
           </div>
         </div>
@@ -84,7 +84,7 @@ export function ArchitectureTopologyPreview({
             {FIXED_TOPOLOGY_LAYERS.map((fixed) => (
               <div
                 key={fixed.id}
-                className="rounded-xl border border-zinc-200 bg-zinc-50/80 p-3 dark:border-zinc-800 dark:bg-zinc-900/60"
+                className="workbench-card-interactive rounded-xl border border-zinc-200 bg-zinc-50/80 p-3 dark:border-zinc-800 dark:bg-zinc-900/60"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
@@ -110,7 +110,7 @@ export function ArchitectureTopologyPreview({
                 <div
                   key={slot.layer}
                   className={cn(
-                    "rounded-xl border p-3",
+                    "workbench-card-interactive rounded-xl border p-3",
                     chosen
                       ? "border-emerald-500 bg-emerald-50/60 dark:border-emerald-800 dark:bg-emerald-950/30"
                       : "border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950"

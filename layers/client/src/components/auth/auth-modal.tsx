@@ -12,6 +12,7 @@ import {
 import { usePathname, useRouter } from "next/navigation";
 import { ArrowLeft, Loader2, Mail, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { AUTH_MODAL_COPY } from "@/constants/copy";
 import { ApiError } from "@/lib/api-client";
 import { useAuth } from "@/providers/auth-provider";
 
@@ -95,7 +96,7 @@ export function AuthSignInPanel({
     event?.preventDefault();
     const normalized = email.trim().toLowerCase();
     if (!normalized || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) {
-      setErrorMessage("Vui lòng nhập địa chỉ email hợp lệ");
+      setErrorMessage(AUTH_MODAL_COPY.invalidEmailError);
       return;
     }
 
@@ -114,7 +115,7 @@ export function AuthSignInPanel({
       if (error instanceof ApiError) {
         setErrorMessage(error.message);
       } else {
-        setErrorMessage("Không thể gửi mã xác nhận. Vui lòng thử lại");
+        setErrorMessage(AUTH_MODAL_COPY.sendOtpError);
       }
     } finally {
       setSubmitting(false);
@@ -124,7 +125,7 @@ export function AuthSignInPanel({
   const submitOtpCode = useCallback(
     async (fullCode: string) => {
       if (fullCode.length !== 6) {
-        setErrorMessage("Vui lòng nhập đủ 6 ký tự xác nhận");
+        setErrorMessage(AUTH_MODAL_COPY.otpIncompleteError);
         return;
       }
 
@@ -140,7 +141,7 @@ export function AuthSignInPanel({
         if (error instanceof ApiError) {
           setErrorMessage(error.message);
         } else {
-          setErrorMessage("Mã xác nhận không hợp lệ hoặc đã hết hạn");
+          setErrorMessage(AUTH_MODAL_COPY.otpInvalidError);
         }
       } finally {
         setSubmitting(false);
@@ -211,7 +212,7 @@ export function AuthSignInPanel({
           className="min-h-[44px] w-full justify-center gap-2 border-zinc-300 bg-white text-zinc-900 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
         >
           <GitHubIcon className="h-4 w-4 shrink-0" />
-          <span>Tiếp tục với GitHub</span>
+          <span>{AUTH_MODAL_COPY.githubButton}</span>
         </Button>
 
         <Button
@@ -221,14 +222,14 @@ export function AuthSignInPanel({
           className="min-h-[44px] w-full justify-center gap-2 border-zinc-300 bg-white text-zinc-900 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
         >
           <GoogleIcon className="h-4 w-4 shrink-0" />
-          <span>Tiếp tục với Google</span>
+          <span>{AUTH_MODAL_COPY.googleButton}</span>
         </Button>
       </div>
 
       <div className="relative flex items-center py-1">
         <div className="flex-grow border-t border-zinc-200 dark:border-zinc-800" />
         <span className="mx-3 shrink-0 text-xs text-zinc-500 dark:text-zinc-400">
-          Hoặc đăng nhập qua Email
+          {AUTH_MODAL_COPY.emailDivider}
         </span>
         <div className="flex-grow border-t border-zinc-200 dark:border-zinc-800" />
       </div>
@@ -240,7 +241,7 @@ export function AuthSignInPanel({
               htmlFor="auth-email-input"
               className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
             >
-              Địa chỉ Email
+              {AUTH_MODAL_COPY.emailLabel}
             </label>
             <div className="relative">
               <Mail className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-400" />
@@ -277,7 +278,7 @@ export function AuthSignInPanel({
             {submitting ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : null}
-            <span>Gửi mã xác nhận 6 ký tự</span>
+            <span>{AUTH_MODAL_COPY.sendOtpButton}</span>
           </Button>
         </form>
       ) : (
@@ -356,7 +357,7 @@ export function AuthSignInPanel({
               {submitting ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : null}
-              <span>Xác nhận &amp; Đăng nhập</span>
+              <span>{AUTH_MODAL_COPY.verifyOtpButton}</span>
             </Button>
 
             <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
@@ -410,27 +411,27 @@ export function AuthModal() {
         role="dialog"
         aria-modal="true"
         aria-labelledby="auth-modal-title"
-        className="w-full max-w-md rounded-xl border border-zinc-200 bg-white p-6 shadow-lg dark:border-zinc-800 dark:bg-zinc-950"
+        className="workbench-panel-in w-full max-w-md rounded-xl border border-zinc-200 bg-white p-6 shadow-lg dark:border-zinc-800 dark:bg-zinc-950"
       >
         <div className="mb-5 flex items-start justify-between gap-4">
           <div>
             <p className="font-mono text-xs text-zinc-500 dark:text-zinc-400">
-              ALLABOUTIT AUTH
+              {AUTH_MODAL_COPY.eyebrow}
             </p>
             <h2
               id="auth-modal-title"
               className="mt-1 text-lg font-semibold tracking-tight text-zinc-900 dark:text-zinc-100"
             >
-              Đăng nhập tài khoản
+              {AUTH_MODAL_COPY.title}
             </h2>
             <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
-              Đồng bộ tiến độ Skill Tree, lưu Preset và sử dụng AI Copilot.
+              {AUTH_MODAL_COPY.subtitle}
             </p>
           </div>
           <button
             type="button"
             onClick={closeAuthModal}
-            aria-label="Đóng hộp thoại đăng nhập"
+            aria-label={AUTH_MODAL_COPY.closeAriaLabel}
             className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:outline-none dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100 dark:focus-visible:ring-zinc-100"
           >
             <X className="h-4 w-4" />

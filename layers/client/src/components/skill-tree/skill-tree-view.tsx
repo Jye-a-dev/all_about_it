@@ -1,5 +1,6 @@
 "use client";
 
+import { memo, type CSSProperties } from "react";
 import {
   BookOpen,
   CheckCircle2,
@@ -36,7 +37,7 @@ interface SkillTreeNodeRowProps {
   onLogin: () => void;
 }
 
-function SkillTreeNodeRow({
+const SkillTreeNodeRow = memo(function SkillTreeNodeRow({
   node,
   depth,
   expandedIds,
@@ -55,7 +56,7 @@ function SkillTreeNodeRow({
     <div className="space-y-1.5">
       <div
         className={cn(
-          "group flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 transition-colors",
+          "workbench-card-interactive group flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5",
           node.completed
             ? "border-emerald-200 bg-emerald-50/50 dark:border-emerald-900/60 dark:bg-emerald-950/20"
             : "border-zinc-200 bg-white hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-950 dark:hover:border-zinc-700"
@@ -191,7 +192,7 @@ function SkillTreeNodeRow({
       ) : null}
     </div>
   );
-}
+});
 
 export function SkillTreeView({
   tracks,
@@ -205,7 +206,7 @@ export function SkillTreeView({
 }: SkillTreeViewProps) {
   return (
     <div className="space-y-6">
-      {tracks.map((track) => {
+      {tracks.map((track, trackIdx) => {
         const categoriesMap = new Map<string, SkillTreeNode[]>();
         for (const node of track.nodes) {
           const cat = node.category || "Chung";
@@ -221,7 +222,8 @@ export function SkillTreeView({
           <section
             key={track.track}
             aria-label={`Trụ cột ${track.track}`}
-            className="space-y-4 rounded-2xl border border-zinc-200 bg-zinc-50/60 p-4 sm:p-5 dark:border-zinc-800 dark:bg-zinc-900/30"
+            style={{ "--stagger-index": trackIdx } as CSSProperties}
+            className="workbench-stagger space-y-4 rounded-2xl border border-zinc-200 bg-zinc-50/60 p-4 sm:p-5 dark:border-zinc-800 dark:bg-zinc-900/30"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 pb-3 dark:border-zinc-800">
               <div className="flex items-center gap-2.5">

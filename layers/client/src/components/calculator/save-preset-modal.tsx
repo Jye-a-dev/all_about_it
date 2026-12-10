@@ -7,6 +7,7 @@ import { Can } from "@/components/auth/can";
 import { formatEnvPreview } from "@/components/calculator/calculator-constants";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { CALCULATOR_COPY } from "@/constants/copy";
 import { createPreset } from "@/lib/calculator-api";
 import { useAuth } from "@/providers/auth-provider";
 import type {
@@ -160,19 +161,19 @@ export function SavePresetModal({
           aria-labelledby="save-preset-modal-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
         >
-          <div className="w-full max-w-md rounded-2xl border border-zinc-200 bg-white p-6 shadow-xl dark:border-zinc-800 dark:bg-zinc-950">
+          <div className="workbench-panel-in w-full max-w-md rounded-2xl border border-zinc-200 bg-white p-6 shadow-xl dark:border-zinc-800 dark:bg-zinc-950">
             <div className="mb-4 flex items-center justify-between">
               <h2
                 id="save-preset-modal-title"
                 className="text-base font-semibold text-zinc-900 dark:text-zinc-100"
               >
-                Lưu Preset Kiến trúc
+                {CALCULATOR_COPY.savePreset.modalTitle}
               </h2>
               <button
                 type="button"
-                aria-label="Đóng hộp thoại lưu Preset"
+                aria-label={CALCULATOR_COPY.savePreset.closeAriaLabel}
                 onClick={() => setIsOpen(false)}
-                className="rounded-md p-1 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-900"
+                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-900"
               >
                 <X className="h-4 w-4" />
               </button>

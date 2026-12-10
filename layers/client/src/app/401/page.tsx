@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { AuthSignInPanel } from "@/components/auth/auth-modal";
 import { MinimalShell } from "@/components/layout/minimal-shell";
+import { ERROR_PAGES_COPY } from "@/constants/copy";
 
 function sanitizeRedirect(raw: string | null): string {
   if (!raw) return "/";
@@ -20,9 +21,9 @@ function UnauthorizedContent() {
 
   return (
     <MinimalShell
-      statusCode="401"
-      title="Yêu cầu đăng nhập"
-      description="Phiên làm việc đã hết hạn hoặc trang này yêu cầu tài khoản thành viên. Đăng nhập để tiếp tục."
+      statusCode={ERROR_PAGES_COPY.e401.statusCode}
+      title={ERROR_PAGES_COPY.e401.title}
+      description={ERROR_PAGES_COPY.e401.description}
       maxWidthClass="max-w-lg"
     >
       <AuthSignInPanel redirectPath={redirectPath} compact />
@@ -34,7 +35,10 @@ export default function UnauthorizedPage() {
   return (
     <Suspense
       fallback={
-        <MinimalShell statusCode="401" title="Yêu cầu đăng nhập">
+        <MinimalShell
+          statusCode={ERROR_PAGES_COPY.e401.statusCode}
+          title={ERROR_PAGES_COPY.e401.title}
+        >
           <div className="h-32 rounded-lg bg-zinc-100 dark:bg-zinc-800" />
         </MinimalShell>
       }

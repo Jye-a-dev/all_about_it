@@ -9,6 +9,7 @@ import {
   Server,
   ShieldAlert,
 } from "lucide-react";
+import { CALCULATOR_COPY } from "@/constants/copy";
 import type { EstimateArchitectureResult } from "@/types/calculator";
 import { cn } from "@/utils/cn";
 
@@ -66,13 +67,13 @@ export function CalculatorResults({
   return (
     <section
       aria-label="Kết quả Phân tích Kiến trúc"
-      className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-950"
+      className="workbench-panel-in space-y-4 rounded-2xl border border-zinc-200 bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-950"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Cpu className="h-4 w-4 text-zinc-700 dark:text-zinc-300" />
           <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
-            Phân tích Tương thích &amp; Ước lượng Hạ tầng
+            {CALCULATOR_COPY.results.heading}
           </h2>
         </div>
 

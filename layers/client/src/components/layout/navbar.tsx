@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { NAV_ITEMS, type Role } from "@/config/rbac.config";
+import { APP_COPY } from "@/constants/copy";
 import { usePermission } from "@/hooks/use-permission";
 import { useAuth } from "@/providers/auth-provider";
 import { MobileNav } from "@/components/layout/mobile-nav";
@@ -74,7 +75,7 @@ function ThemeToggle() {
       variant="ghost"
       size="sm"
       onClick={toggleTheme}
-      aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
+      aria-label={isDark ? APP_COPY.nav.switchToLight : APP_COPY.nav.switchToDark}
       className="min-h-11 min-w-11 p-0 text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
     >
       {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
@@ -108,14 +109,14 @@ export function Navbar() {
             <span className="flex h-6 w-6 items-center justify-center rounded border border-zinc-300 bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900">
               <Layers className="h-3.5 w-3.5 text-zinc-800 dark:text-zinc-200" />
             </span>
-            <span>AllAboutIT</span>
+            <span>{APP_COPY.brandName}</span>
             <span className="hidden rounded border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 font-mono text-[11px] font-normal text-zinc-500 sm:inline-block dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
-              v0.0.1
+              {APP_COPY.version}
             </span>
           </Link>
 
           <nav
-            aria-label="Main navigation"
+            aria-label={APP_COPY.nav.mainAriaLabel}
             className="hidden items-center gap-1 md:flex"
           >
             {primaryNavItems.map((item) => {
@@ -209,7 +210,7 @@ export function Navbar() {
               {accountMenuOpen ? (
                 <div
                   role="menu"
-                  className="absolute right-0 mt-1.5 w-52 rounded-lg border border-zinc-200 bg-white p-1 shadow-md dark:border-zinc-800 dark:bg-zinc-950"
+                  className="workbench-panel-in absolute right-0 mt-1.5 w-52 rounded-lg border border-zinc-200 bg-white p-1 shadow-md dark:border-zinc-800 dark:bg-zinc-950"
                 >
                   <Link
                     href="/presets"
@@ -218,7 +219,7 @@ export function Navbar() {
                     className="flex min-h-10 items-center gap-2 rounded-md px-3 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-900 dark:hover:text-zinc-50"
                   >
                     <SlidersHorizontal className="h-3.5 w-3.5 text-zinc-500" />
-                    <span>My Presets</span>
+                    <span>{APP_COPY.nav.myPresets}</span>
                   </Link>
 
                   {role === "ADMIN" ? (
@@ -229,7 +230,7 @@ export function Navbar() {
                       className="flex min-h-10 items-center gap-2 rounded-md px-3 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-900 dark:hover:text-zinc-50"
                     >
                       <Shield className="h-3.5 w-3.5 text-zinc-500" />
-                      <span>Admin Console</span>
+                      <span>{APP_COPY.nav.adminConsole}</span>
                     </Link>
                   ) : null}
 
@@ -242,11 +243,11 @@ export function Navbar() {
                       setAccountMenuOpen(false);
                       void logout();
                     }}
-                    aria-label="Đăng xuất"
+                    aria-label={APP_COPY.nav.signOut}
                     className="flex min-h-10 w-full items-center gap-2 rounded-md px-3 text-left text-xs font-medium text-red-700 transition-colors hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"
                   >
                     <LogOut className="h-3.5 w-3.5" />
-                    <span>Đăng xuất</span>
+                    <span>{APP_COPY.nav.signOut}</span>
                   </button>
                 </div>
               ) : null}
@@ -259,7 +260,7 @@ export function Navbar() {
               className="hidden min-h-11 gap-1.5 sm:inline-flex"
             >
               <LogIn className="h-4 w-4" />
-              <span>Đăng nhập</span>
+              <span>{APP_COPY.nav.signIn}</span>
             </Button>
           )}
 
@@ -268,7 +269,7 @@ export function Navbar() {
             variant="ghost"
             size="sm"
             onClick={() => setMobileOpen((prev) => !prev)}
-            aria-label="Toggle mobile menu"
+            aria-label={mobileOpen ? APP_COPY.nav.closeMenuLabel : APP_COPY.nav.openMenuLabel}
             aria-expanded={mobileOpen}
             className="min-h-11 min-w-11 p-0 md:hidden"
           >
