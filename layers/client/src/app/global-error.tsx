@@ -18,7 +18,7 @@ export default function GlobalErrorPage({
           <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4 sm:px-6">
             <Link
               href="/"
-              className="inline-flex min-h-[44px] items-center gap-2.5 text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-100"
+              className="inline-flex min-h-11 items-center gap-2.5 text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-100"
             >
               <span className="flex h-6 w-6 items-center justify-center rounded border border-zinc-300 bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900">
                 <Layers className="h-3.5 w-3.5 text-zinc-800 dark:text-zinc-200" />
@@ -40,7 +40,7 @@ export default function GlobalErrorPage({
               {ERROR_PAGES_COPY.e500.title}
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
-              {error.message || ERROR_PAGES_COPY.e500.descriptionFallback}
+              {ERROR_PAGES_COPY.e500.descriptionFallback}
             </p>
             {error.digest ? (
               <p className="mt-2 font-mono text-xs text-zinc-500 dark:text-zinc-400">
@@ -52,14 +52,14 @@ export default function GlobalErrorPage({
               <button
                 type="button"
                 onClick={reset}
-                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-lg bg-zinc-900 px-4 text-sm font-medium text-white transition-colors hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
+                className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-zinc-900 px-4 text-sm font-medium text-white transition-colors hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
               >
                 <RefreshCw className="h-4 w-4" />
                 <span>{ERROR_PAGES_COPY.e500.retryLabel}</span>
               </button>
               <Link
                 href="/"
-                className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-lg border border-zinc-300 bg-white px-4 text-sm font-medium text-zinc-900 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
+                className="inline-flex min-h-11 flex-1 items-center justify-center rounded-lg border border-zinc-300 bg-white px-4 text-sm font-medium text-zinc-900 transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
               >
                 {ERROR_PAGES_COPY.e500.backHomeLabel}
               </Link>

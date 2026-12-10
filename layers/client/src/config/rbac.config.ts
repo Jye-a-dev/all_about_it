@@ -73,6 +73,8 @@ export const ROUTE_RULES: readonly RouteRule[] = [
   { path: "/learn/skill-tree", minRole: "GUEST" },
   { path: "/calculator", minRole: "GUEST" },
   { path: "/presets", minRole: "MEMBER" },
+  { path: "/ai-copilot", minRole: "MEMBER" },
+  { path: "/contribute", minRole: "CONTRIBUTOR" },
   { path: "/admin", minRole: "ADMIN", exact: true },
   { path: "/admin/stacks", minRole: "ADMIN" },
   { path: "/admin/sync-logs", minRole: "ADMIN" },
@@ -91,11 +93,10 @@ export interface NavItem {
 }
 
 export const NAV_ITEMS: readonly NavItem[] = [
-  { label: "Kiến trúc 7 tầng", href: "/", minRole: "GUEST" },
-  { label: "Skill Tree", href: "/learn/skill-tree", minRole: "GUEST" },
-  { label: "Calculator", href: "/calculator", minRole: "GUEST" },
-  { label: "My Presets", href: "/presets", minRole: "MEMBER" },
-  { label: "Admin", href: "/admin", minRole: "ADMIN", badge: "Admin" },
+  { label: "Tổng quan", href: "/", minRole: "GUEST" },
+  { label: "Lộ trình học", href: "/learn/skill-tree", minRole: "GUEST" },
+  { label: "Gợi ý công nghệ", href: "/calculator", minRole: "GUEST" },
+  { label: "Dự án của tôi", href: "/presets", minRole: "MEMBER" },
 ];
 
 export function normalizeRole(role?: string | null): Role {

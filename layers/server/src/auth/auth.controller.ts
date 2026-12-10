@@ -116,7 +116,7 @@ export class AuthController {
 
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60000 } })
-  @Post('email/request-code')
+  @Post(['email/request-otp', 'email/request-code'])
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Send a 6-character uppercase confirmation code to email' })
   @ApiResponse({
@@ -134,7 +134,7 @@ export class AuthController {
 
   @Public()
   @Throttle({ default: { limit: 15, ttl: 60000 } })
-  @Post('email/verify-code')
+  @Post(['email/verify-otp', 'email/verify-code'])
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Verify 6-character confirmation code and issue JWT pair' })
   @ApiResponse({

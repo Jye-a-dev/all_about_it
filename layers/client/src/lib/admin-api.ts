@@ -149,3 +149,19 @@ export async function updateAdminUserRole(
   );
   return response.data;
 }
+
+export interface TelemetrySyncResult {
+  updated?: number;
+  message?: string;
+}
+
+export async function triggerAdminTelemetrySync(): Promise<TelemetrySyncResult> {
+  const response = await apiFetch<TelemetrySyncResult>(
+    "/api/v1/admin/telemetry/sync",
+    {
+      method: "POST",
+      body: JSON.stringify({}),
+    }
+  );
+  return response.data;
+}

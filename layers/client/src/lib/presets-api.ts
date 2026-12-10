@@ -57,3 +57,29 @@ export async function deletePreset(id: string): Promise<PresetRecord> {
   });
   return response.data;
 }
+
+export interface PresetExportResult {
+  provider: "github" | "drive";
+  url?: string;
+  message?: string;
+}
+
+export async function exportPresetToGitHub(
+  presetId: string
+): Promise<PresetExportResult> {
+  const response = await apiFetch<PresetExportResult>("/api/v1/export/github", {
+    method: "POST",
+    body: JSON.stringify({ presetId }),
+  });
+  return response.data;
+}
+
+export async function exportPresetToDrive(
+  presetId: string
+): Promise<PresetExportResult> {
+  const response = await apiFetch<PresetExportResult>("/api/v1/export/drive", {
+    method: "POST",
+    body: JSON.stringify({ presetId }),
+  });
+  return response.data;
+}

@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect } from "react";
-import { AlertCircle, RotateCcw } from "lucide-react";
+import Link from "next/link";
+import { Home, RotateCcw } from "lucide-react";
+import { MinimalShell } from "@/components/layout/minimal-shell";
 import { Button } from "@/components/ui/button";
 import { ERROR_PAGES_COPY } from "@/constants/copy";
 
-export default function GlobalError({
+export default function ErrorPage({
   error,
   reset,
 }: {
@@ -13,29 +15,42 @@ export default function GlobalError({
   reset: () => void;
 }) {
   useEffect(() => {
-    console.error("Global Error Boundary caught error:", error);
+    if (error.digest) {
+      console.error("Error boundary triggered:", error.digest);
+    }
   }, [error]);
 
   return (
-    <div className="workbench-reveal flex min-h-[70vh] flex-col items-center justify-center px-4 text-center">
-      <div className="flex h-12 w-12 items-center justify-center rounded-full bg-red-100 text-red-600 dark:bg-red-950/50 dark:text-red-400">
-        <AlertCircle className="h-6 w-6" />
+    <MinimalShell
+      statusCode={ERROR_PAGES_COPY.e500.statusCode}
+      title={ERROR_PAGES_COPY.e500.title}
+      description={ERROR_PAGES_COPY.e500.descriptionFallback}
+    >
+      <div className="space-y-4">
+        {error.digest ? (
+          <p className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 font-mono text-xs text-zinc-600 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-400">
+            Mã tham chiếu: {error.digest}
+          </p>
+        ) : null}
+
+        <div className="flex flex-col gap-2.5 sm:flex-row">
+          <Button
+            type="button"
+            onClick={reset}
+            className="min-h-11 flex-1 gap-2"
+          >
+            <RotateCcw className="h-4 w-4" />
+            <span>{ERROR_PAGES_COPY.e500.retryLabel}</span>
+          </Button>
+
+          <Link href="/" className="flex-1">
+            <Button variant="outline" className="min-h-11 w-full gap-2">
+              <Home className="h-4 w-4" />
+              <span>{ERROR_PAGES_COPY.e500.backHomeLabel}</span>
+            </Button>
+          </Link>
+        </div>
       </div>
-      <h2 className="mt-4 text-xl font-semibold text-zinc-900 dark:text-zinc-100">
-        {ERROR_PAGES_COPY.e500.title}
-      </h2>
-      <p className="mt-2 max-w-md text-sm text-zinc-600 dark:text-zinc-400">
-        {error.message || ERROR_PAGES_COPY.e500.descriptionFallback}
-      </p>
-      <Button
-        onClick={reset}
-        className="mt-6 min-h-[44px] gap-2"
-        variant="outline"
-        size="sm"
-      >
-        <RotateCcw className="h-4 w-4" />
-        {ERROR_PAGES_COPY.e500.retryLabel}
-      </Button>
-    </div>
+    </MinimalShell>
   );
 }

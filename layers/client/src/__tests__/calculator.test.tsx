@@ -283,7 +283,7 @@ describe("CalculatorPage (SCR-03)", () => {
       ).toBeInTheDocument();
     });
 
-    const topologySection = screen.getByLabelText(
+    const topologySection = await screen.findByLabelText(
       "Mô phỏng Kiến trúc và Cổng Port"
     );
     expect(topologySection).toHaveTextContent(":80 / :443");

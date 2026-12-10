@@ -83,7 +83,7 @@ describe('EmailOtpService', () => {
     const res = await emailOtpService.requestCode('  User@Example.COM ', '127.0.0.1');
     expect(res).toEqual({
       sent: true,
-      expiresInSeconds: 600,
+      expiresInSeconds: 300,
       cooldownSeconds: 60,
     });
 

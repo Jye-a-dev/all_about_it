@@ -1,25 +1,37 @@
 import Link from "next/link";
-import { FileQuestion } from "lucide-react";
+import { BookOpen, Calculator, Home } from "lucide-react";
+import { MinimalShell } from "@/components/layout/minimal-shell";
 import { Button } from "@/components/ui/button";
 import { ERROR_PAGES_COPY } from "@/constants/copy";
 
 export default function NotFound() {
   return (
-    <div className="workbench-reveal flex min-h-[70vh] flex-col items-center justify-center px-4 text-center">
-      <div className="flex h-12 w-12 items-center justify-center rounded-full bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400">
-        <FileQuestion className="h-6 w-6" />
+    <MinimalShell
+      statusCode={ERROR_PAGES_COPY.e404.statusCode}
+      title={ERROR_PAGES_COPY.e404.title}
+      description={ERROR_PAGES_COPY.e404.description}
+      maxWidthClass="max-w-lg"
+    >
+      <div className="grid gap-2.5 sm:grid-cols-3">
+        <Link href="/">
+          <Button className="min-h-11 w-full gap-2">
+            <Home className="h-4 w-4" />
+            <span>{ERROR_PAGES_COPY.e404.backHomeLabel}</span>
+          </Button>
+        </Link>
+        <Link href="/learn/skill-tree">
+          <Button variant="outline" className="min-h-11 w-full gap-2">
+            <BookOpen className="h-4 w-4" />
+            <span>{ERROR_PAGES_COPY.e404.skillTreeLabel}</span>
+          </Button>
+        </Link>
+        <Link href="/calculator">
+          <Button variant="outline" className="min-h-11 w-full gap-2">
+            <Calculator className="h-4 w-4" />
+            <span>{ERROR_PAGES_COPY.e404.calculatorLabel}</span>
+          </Button>
+        </Link>
       </div>
-      <h1 className="mt-4 text-3xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
-        {ERROR_PAGES_COPY.e404.title}
-      </h1>
-      <p className="mt-2 max-w-sm text-sm text-zinc-600 dark:text-zinc-400">
-        {ERROR_PAGES_COPY.e404.description}
-      </p>
-      <Link href="/" className="mt-6">
-        <Button size="sm" className="min-h-[44px]">
-          {ERROR_PAGES_COPY.e404.backHomeLabel}
-        </Button>
-      </Link>
-    </div>
+    </MinimalShell>
   );
 }

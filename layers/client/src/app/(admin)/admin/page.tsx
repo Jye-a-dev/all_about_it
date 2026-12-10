@@ -16,7 +16,11 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ADMIN_COPY } from "@/constants/copy";
-import { fetchAdminStats, triggerAdminSync } from "@/lib/admin-api";
+import {
+  fetchAdminStats,
+  triggerAdminSync,
+  triggerAdminTelemetrySync,
+} from "@/lib/admin-api";
 import { ApiError } from "@/lib/api-client";
 import type {
   AdminDashboardStats,
@@ -54,6 +58,10 @@ export default function AdminDashboardPage() {
   const [syncResult, setSyncResult] = useState<SyncExecutionResponse | null>(null);
   const [syncErrorMsg, setSyncErrorMsg] = useState<string | null>(null);
   const [validationErrors, setValidationErrors] = useState<CmsValidationErrorDetail[]>([]);
+
+  const [isTelemetrySyncing, setIsTelemetrySyncing] = useState(false);
+  const [telemetrySuccessMsg, setTelemetrySuccessMsg] = useState<string | null>(null);
+  const [telemetryErrorMsg, setTelemetryErrorMsg] = useState<string | null>(null);
 
   const loadStats = useCallback(async () => {
     setIsLoading(true);
@@ -130,12 +138,35 @@ export default function AdminDashboardPage() {
     }
   };
 
+  const handleTelemetrySync = async () => {
+    setIsTelemetrySyncing(true);
+    setTelemetrySuccessMsg(null);
+    setTelemetryErrorMsg(null);
+    try {
+      const res = await triggerAdminTelemetrySync();
+      const updatedSuffix =
+        typeof res.updated === "number" ? ` (${res.updated} TechStack)` : "";
+      setTelemetrySuccessMsg(
+        res.message || `${ADMIN_COPY.dashboard.telemetry.successTitle}${updatedSuffix}`
+      );
+      await loadStats();
+    } catch (err) {
+      setTelemetryErrorMsg(
+        err instanceof Error && err.message
+          ? err.message
+          : ADMIN_COPY.dashboard.telemetry.errorFallback
+      );
+    } finally {
+      setIsTelemetrySyncing(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <section className="workbench-reveal rounded-2xl border border-zinc-200 bg-white p-6 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <div className="inline-flex items-center gap-2 rounded-full border border-amber-300/60 bg-amber-50 px-3 py-1 font-mono text-[11px] font-medium text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+            <div className="inline-flex items-center gap-2 rounded-md border border-zinc-200 bg-zinc-50 px-2.5 py-1 font-mono text-[11px] font-medium text-zinc-700 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300">
               <ShieldCheck className="h-3.5 w-3.5" />
               <span>{ADMIN_COPY.dashboard.badge}</span>
             </div>
@@ -423,6 +454,53 @@ export default function AdminDashboardPage() {
                 ) : null}
               </div>
             </div>
+          </div>
+        ) : null}
+      </section>
+
+      <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+              {ADMIN_COPY.dashboard.telemetry.heading}
+            </h3>
+            <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
+              {ADMIN_COPY.dashboard.telemetry.description}
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={isTelemetrySyncing}
+            onClick={() => void handleTelemetrySync()}
+            className="min-h-11 shrink-0 gap-2"
+          >
+            <GitBranch className="h-4 w-4" />
+            <span>
+              {isTelemetrySyncing
+                ? ADMIN_COPY.dashboard.telemetry.runningButton
+                : ADMIN_COPY.dashboard.telemetry.triggerButton}
+            </span>
+          </Button>
+        </div>
+
+        {telemetrySuccessMsg ? (
+          <div
+            role="status"
+            className="mt-4 flex items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 p-3.5 text-xs font-medium text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200"
+          >
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <span>{telemetrySuccessMsg}</span>
+          </div>
+        ) : null}
+
+        {telemetryErrorMsg ? (
+          <div
+            role="alert"
+            className="mt-4 flex items-center gap-2 rounded-xl border border-red-300 bg-red-50 p-3.5 text-xs font-medium text-red-900 dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-200"
+          >
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>{telemetryErrorMsg}</span>
           </div>
         ) : null}
       </section>

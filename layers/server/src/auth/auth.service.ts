@@ -689,6 +689,14 @@ export class AuthService {
   }
 
   private buildServerCallbackUrl(provider: 'github' | 'google'): string {
+    if (provider === 'google') {
+      const configuredGoogleCallback = (
+        this.configService.get('GOOGLE_CALLBACK_URL', { infer: true }) ?? ''
+      ).trim();
+      if (configuredGoogleCallback.length > 0) {
+        return configuredGoogleCallback;
+      }
+    }
     const appUrl = this.configService.get('APP_URL', { infer: true }).replace(/\/+$/, '');
     const apiPrefix = this.configService
       .get('API_PREFIX', { infer: true })

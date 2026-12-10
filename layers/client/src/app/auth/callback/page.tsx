@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Loader2, ShieldAlert } from "lucide-react";
+import { Loader2, LogIn, ShieldAlert } from "lucide-react";
 import { MinimalShell } from "@/components/layout/minimal-shell";
 import { Button } from "@/components/ui/button";
 import { apiFetch } from "@/lib/api-client";
@@ -22,7 +22,7 @@ function sanitizeCallbackRedirect(raw: string | null): string {
 function AuthCallbackHandler() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { setSessionFromTokens } = useAuth();
+  const { setSessionFromTokens, openAuthModal } = useAuth();
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -33,6 +33,7 @@ function AuthCallbackHandler() {
       const refreshToken = searchParams.get("refreshToken");
       const code = searchParams.get("code");
       const state = searchParams.get("state");
+      const provider = searchParams.get("provider");
       const redirectTo = sanitizeCallbackRedirect(searchParams.get("redirect"));
 
       try {
@@ -44,10 +45,13 @@ function AuthCallbackHandler() {
 
         if (code && state) {
           const query = new URLSearchParams({ code, state }).toString();
-          const response = await apiFetch<AuthTokensResponse>(
-            `/api/v1/auth/github/callback?${query}`,
-            { method: "GET" }
-          );
+          const callbackEndpoint =
+            provider === "google"
+              ? `/api/v1/auth/google/callback?${query}`
+              : `/api/v1/auth/github/callback?${query}`;
+          const response = await apiFetch<AuthTokensResponse>(callbackEndpoint, {
+            method: "GET",
+          });
           await setSessionFromTokens({
             accessToken: response.data.accessToken,
             refreshToken: response.data.refreshToken,
@@ -84,11 +88,27 @@ function AuthCallbackHandler() {
         title="Xác thực không thành công"
         description={errorMessage}
       >
-        <div className="flex items-center gap-3">
-          <ShieldAlert className="h-5 w-5 shrink-0 text-red-600 dark:text-red-400" />
-          <Link href="/" className="w-full">
-            <Button className="min-h-[44px] w-full">Quay về Trang chủ</Button>
-          </Link>
+        <div className="space-y-4">
+          <div className="flex items-center gap-2.5 rounded-lg border border-red-200 bg-red-50 px-3.5 py-3 text-xs text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
+            <ShieldAlert className="h-4 w-4 shrink-0" />
+            <span>Phiên đăng nhập chưa được thiết lập.</span>
+          </div>
+
+          <div className="flex flex-col gap-2.5 sm:flex-row">
+            <Button
+              type="button"
+              onClick={() => openAuthModal("/")}
+              className="min-h-11 flex-1 gap-2"
+            >
+              <LogIn className="h-4 w-4" />
+              <span>Thử đăng nhập lại</span>
+            </Button>
+            <Link href="/" className="flex-1">
+              <Button variant="outline" className="min-h-11 w-full">
+                Về Trang chủ
+              </Button>
+            </Link>
+          </div>
         </div>
       </MinimalShell>
     );

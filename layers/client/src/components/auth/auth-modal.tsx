@@ -209,7 +209,7 @@ export function AuthSignInPanel({
           type="button"
           variant="outline"
           onClick={() => loginWithGitHub(effectiveRedirect)}
-          className="min-h-[44px] w-full justify-center gap-2 border-zinc-300 bg-white text-zinc-900 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
+          className="min-h-11 w-full justify-center gap-2 border-zinc-300 bg-white text-zinc-900 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
         >
           <GitHubIcon className="h-4 w-4 shrink-0" />
           <span>{AUTH_MODAL_COPY.githubButton}</span>
@@ -219,7 +219,7 @@ export function AuthSignInPanel({
           type="button"
           variant="outline"
           onClick={() => loginWithGoogle(effectiveRedirect)}
-          className="min-h-[44px] w-full justify-center gap-2 border-zinc-300 bg-white text-zinc-900 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
+          className="min-h-11 w-full justify-center gap-2 border-zinc-300 bg-white text-zinc-900 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
         >
           <GoogleIcon className="h-4 w-4 shrink-0" />
           <span>{AUTH_MODAL_COPY.googleButton}</span>
@@ -227,11 +227,11 @@ export function AuthSignInPanel({
       </div>
 
       <div className="relative flex items-center py-1">
-        <div className="flex-grow border-t border-zinc-200 dark:border-zinc-800" />
+        <div className="grow border-t border-zinc-200 dark:border-zinc-800" />
         <span className="mx-3 shrink-0 text-xs text-zinc-500 dark:text-zinc-400">
           {AUTH_MODAL_COPY.emailDivider}
         </span>
-        <div className="flex-grow border-t border-zinc-200 dark:border-zinc-800" />
+        <div className="grow border-t border-zinc-200 dark:border-zinc-800" />
       </div>
 
       {step === "email" ? (
@@ -256,7 +256,7 @@ export function AuthSignInPanel({
                   if (errorMessage) setErrorMessage(null);
                 }}
                 placeholder="ban@example.com"
-                className="min-h-[44px] w-full rounded-lg border border-zinc-300 bg-white py-2 pr-3 pl-9 text-sm text-zinc-900 placeholder:text-zinc-400 focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus-visible:ring-zinc-100"
+                className="min-h-11 w-full rounded-lg border border-zinc-300 bg-white py-2 pr-3 pl-9 text-sm text-zinc-900 placeholder:text-zinc-400 focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus-visible:ring-zinc-100"
               />
             </div>
           </div>
@@ -273,7 +273,7 @@ export function AuthSignInPanel({
           <Button
             type="submit"
             disabled={submitting}
-            className="min-h-[44px] w-full gap-2"
+            className="min-h-11 w-full gap-2"
           >
             {submitting ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -302,7 +302,7 @@ export function AuthSignInPanel({
                 setStep("email");
                 setErrorMessage(null);
               }}
-              className="inline-flex min-h-[32px] shrink-0 items-center gap-1 font-medium text-zinc-700 underline-offset-2 hover:underline dark:text-zinc-300"
+              className="inline-flex min-h-8 shrink-0 items-center gap-1 font-medium text-zinc-700 underline-offset-2 hover:underline dark:text-zinc-300"
             >
               <ArrowLeft className="h-3 w-3" />
               <span>Đổi email</span>
@@ -333,7 +333,7 @@ export function AuthSignInPanel({
                   onChange={(e) => handleOtpChange(idx, e.target.value)}
                   onKeyDown={(e) => handleOtpKeyDown(idx, e)}
                   onPaste={handleOtpPaste}
-                  className="min-h-[48px] w-full rounded-lg border border-zinc-300 bg-white text-center font-mono text-lg font-semibold uppercase tabular-nums text-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus-visible:ring-zinc-100"
+                  className="min-h-12 w-full rounded-lg border border-zinc-300 bg-white text-center font-mono text-lg font-semibold uppercase tabular-nums text-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus-visible:ring-zinc-100"
                 />
               ))}
             </div>
@@ -352,7 +352,7 @@ export function AuthSignInPanel({
             <Button
               type="submit"
               disabled={submitting || joinedCode.length !== 6}
-              className="min-h-[44px] w-full gap-2"
+              className="min-h-11 w-full gap-2"
             >
               {submitting ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -361,12 +361,12 @@ export function AuthSignInPanel({
             </Button>
 
             <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
-              <span>Hiệu lực 10 phút</span>
+              <span className="font-mono tabular-nums">{AUTH_MODAL_COPY.otpValidity}</span>
               <button
                 type="button"
                 disabled={cooldown > 0 || submitting}
                 onClick={() => void handleRequestCode()}
-                className="min-h-[32px] font-mono tabular-nums text-zinc-700 underline-offset-2 hover:underline disabled:cursor-not-allowed disabled:opacity-50 dark:text-zinc-300"
+                className="min-h-8 font-mono tabular-nums text-zinc-700 underline-offset-2 hover:underline disabled:cursor-not-allowed disabled:opacity-50 dark:text-zinc-300"
               >
                 {cooldown > 0
                   ? `Gửi lại sau ${cooldown}s`
@@ -432,7 +432,7 @@ export function AuthModal() {
             type="button"
             onClick={closeAuthModal}
             aria-label={AUTH_MODAL_COPY.closeAriaLabel}
-            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:outline-none dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100 dark:focus-visible:ring-zinc-100"
+            className="flex min-h-11 min-w-11 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:outline-none dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100 dark:focus-visible:ring-zinc-100"
           >
             <X className="h-4 w-4" />
           </button>

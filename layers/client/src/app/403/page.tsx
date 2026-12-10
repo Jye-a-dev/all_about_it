@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, ShieldX } from "lucide-react";
+import { ArrowLeft, BookOpen, ShieldX } from "lucide-react";
 import { MinimalShell } from "@/components/layout/minimal-shell";
 import { Button } from "@/components/ui/button";
 import { ERROR_PAGES_COPY } from "@/constants/copy";
@@ -27,12 +27,21 @@ export default function ForbiddenPage() {
           </span>
         </div>
 
-        <Link href="/" className="block">
-          <Button className="min-h-[44px] w-full gap-2">
-            <ArrowLeft className="h-4 w-4" />
-            <span>{ERROR_PAGES_COPY.e403.backHomeLabel}</span>
-          </Button>
-        </Link>
+        <div className="flex flex-col gap-2.5 sm:flex-row">
+          <Link href="/" className="flex-1">
+            <Button className="min-h-11 w-full gap-2">
+              <ArrowLeft className="h-4 w-4" />
+              <span>{ERROR_PAGES_COPY.e403.backHomeLabel}</span>
+            </Button>
+          </Link>
+
+          <Link href="/learn/skill-tree" className="flex-1">
+            <Button variant="outline" className="min-h-11 w-full gap-2">
+              <BookOpen className="h-4 w-4" />
+              <span>{ERROR_PAGES_COPY.e403.skillTreeLabel}</span>
+            </Button>
+          </Link>
+        </div>
       </div>
     </MinimalShell>
   );

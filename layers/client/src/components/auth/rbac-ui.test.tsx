@@ -1,6 +1,9 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Role } from "@/config/rbac.config";
+import ForbiddenPage from "@/app/403/page";
+import ErrorPage from "@/app/error";
+import NotFound from "@/app/not-found";
 import { AuthModal, Can, RoleGuard } from "@/components/auth";
 import { AdminSidebar } from "@/components/layout/admin-sidebar";
 import { Footer } from "@/components/layout/footer";
@@ -120,9 +123,10 @@ describe("RBAC UI & Layout Components", () => {
         </>
       );
 
-      expect(screen.queryByText("My Presets")).not.toBeInTheDocument();
+      expect(screen.queryByText("Dự án của tôi")).not.toBeInTheDocument();
       expect(screen.queryByText("Admin")).not.toBeInTheDocument();
-      expect(screen.getByText("Kiến trúc 7 tầng")).toBeInTheDocument();
+      expect(screen.queryByText("Kiến trúc 7 tầng")).not.toBeInTheDocument();
+      expect(screen.getByText("Tổng quan")).toBeInTheDocument();
       expect(screen.getByText("denied-presets")).toBeInTheDocument();
       expect(screen.queryByText("allowed-presets")).not.toBeInTheDocument();
     });
@@ -139,7 +143,7 @@ describe("RBAC UI & Layout Components", () => {
           </>
         );
 
-        expect(screen.getByText("My Presets")).toBeInTheDocument();
+        expect(screen.getByText("Dự án của tôi")).toBeInTheDocument();
         expect(screen.queryByText("Admin")).not.toBeInTheDocument();
         expect(screen.queryByText("ADMIN")).not.toBeInTheDocument();
         expect(screen.queryByText("admin-secret")).not.toBeInTheDocument();
@@ -147,8 +151,8 @@ describe("RBAC UI & Layout Components", () => {
       }
     });
 
-    it("hides /admin and ADMIN badge in MobileNav and Footer for GUEST, MEMBER, CONTRIBUTOR", () => {
-      for (const role of ["GUEST", "MEMBER", "CONTRIBUTOR"] as const) {
+    it("hides /admin and ADMIN badge in public Navbar, MobileNav, and Footer for all roles", () => {
+      for (const role of ["GUEST", "MEMBER", "CONTRIBUTOR", "ADMIN"] as const) {
         setRoleState(role);
         const { unmount } = render(
           <>
@@ -162,12 +166,13 @@ describe("RBAC UI & Layout Components", () => {
         );
         expect(screen.queryByText("Admin")).not.toBeInTheDocument();
         expect(screen.queryByText("ADMIN")).not.toBeInTheDocument();
-        expect(screen.queryByRole("link", { name: /admin/i })).not.toBeInTheDocument();
+        expect(screen.queryByRole("link", { name: /^admin$/i })).not.toBeInTheDocument();
+        expect(screen.queryByText(/:3000|:5000|:80\/443/)).not.toBeInTheDocument();
         unmount();
       }
     });
 
-    it("shows all navigation items including /admin for ADMIN", () => {
+    it("places /admin inside ADMIN account dropdown only", () => {
       setRoleState("ADMIN");
       render(
         <>
@@ -178,9 +183,15 @@ describe("RBAC UI & Layout Components", () => {
         </>
       );
 
-      expect(screen.getByText("My Presets")).toBeInTheDocument();
-      expect(screen.getAllByText("Admin").length).toBeGreaterThanOrEqual(1);
+      expect(screen.getByText("Dự án của tôi")).toBeInTheDocument();
+      expect(screen.queryByText("ADMIN")).not.toBeInTheDocument();
       expect(screen.getByText("admin-secret")).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: /admin_user/i }));
+      expect(screen.getByRole("menuitem", { name: "Quản trị hệ thống" })).toHaveAttribute(
+        "href",
+        "/admin"
+      );
     });
   });
 
@@ -234,15 +245,15 @@ describe("RBAC UI & Layout Components", () => {
       setRoleState("ADMIN");
       render(<AdminSidebar user={mockAuthState.user} />);
 
-      expect(screen.getByText("Tổng quan & CMS Sync").closest("a")).toHaveAttribute(
+      expect(screen.getByText("Tổng quan & Sync CMS").closest("a")).toHaveAttribute(
         "href",
         "/admin"
       );
-      expect(screen.getByText("TechStacks & Templates").closest("a")).toHaveAttribute(
+      expect(screen.getByText("Quản trị TechStack").closest("a")).toHaveAttribute(
         "href",
         "/admin/stacks"
       );
-      expect(screen.getByText("Lịch sử Sync & Rollback").closest("a")).toHaveAttribute(
+      expect(screen.getByText("Lịch sử Sync & Lỗi 422").closest("a")).toHaveAttribute(
         "href",
         "/admin/sync-logs"
       );
@@ -282,7 +293,7 @@ describe("RBAC UI & Layout Components", () => {
 
       const emailInput = screen.getByLabelText("Địa chỉ Email");
       fireEvent.change(emailInput, { target: { value: "member@example.com" } });
-      fireEvent.click(screen.getByRole("button", { name: /Gửi mã xác nhận/i }));
+      fireEvent.click(screen.getByRole("button", { name: /Gửi mã xác thực/i }));
 
       await waitFor(() => {
         expect(mockAuthState.requestEmailOtp).toHaveBeenCalledWith(
@@ -296,7 +307,7 @@ describe("RBAC UI & Layout Components", () => {
       });
 
       const verifyBtn = screen.getByRole("button", {
-        name: /Xác nhận & Đăng nhập/i,
+        name: /Xác nhận đăng nhập/i,
       });
       fireEvent.click(verifyBtn);
 
@@ -306,6 +317,49 @@ describe("RBAC UI & Layout Components", () => {
           "K7M9P2"
         );
       });
+    });
+  });
+
+  describe("System Error & Status Screens (SCR-13, SCR-14, SCR-16)", () => {
+    it("renders SCR-13 (/403) with role, home CTA, and skill-tree link", () => {
+      setRoleState("MEMBER");
+      render(<ForbiddenPage />);
+      expect(screen.getByText("HTTP 403")).toBeInTheDocument();
+      expect(screen.getByText("MEMBER")).toBeInTheDocument();
+      expect(screen.getByText("Quay về Trang chủ").closest("a")).toHaveAttribute("href", "/");
+      expect(screen.getByText("Mở Lộ trình học").closest("a")).toHaveAttribute(
+        "href",
+        "/learn/skill-tree"
+      );
+    });
+
+    it("renders SCR-14 (/404) in MinimalShell with 3 navigation shortcuts", () => {
+      render(<NotFound />);
+      expect(screen.getByText("HTTP 404")).toBeInTheDocument();
+      expect(screen.getByText("Trang chủ").closest("a")).toHaveAttribute("href", "/");
+      expect(screen.getByText("Lộ trình học").closest("a")).toHaveAttribute(
+        "href",
+        "/learn/skill-tree"
+      );
+      expect(screen.getByText("Gợi ý công nghệ").closest("a")).toHaveAttribute(
+        "href",
+        "/calculator"
+      );
+    });
+
+    it("renders SCR-16 (/500) without stack trace and with Retry + Home actions", () => {
+      const resetMock = vi.fn();
+      const err = new Error("Internal database connection error at line 42");
+      render(<ErrorPage error={err} reset={resetMock} />);
+      expect(screen.getByText("HTTP 500")).toBeInTheDocument();
+      expect(
+        screen.queryByText(/Internal database connection error/i)
+      ).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Thử lại" }));
+      expect(resetMock).toHaveBeenCalledTimes(1);
+      expect(
+        screen.getAllByText("Về Trang chủ").some((el) => el.closest("a")?.getAttribute("href") === "/")
+      ).toBe(true);
     });
   });
 });

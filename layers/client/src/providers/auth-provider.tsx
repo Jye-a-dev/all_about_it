@@ -111,6 +111,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     });
 
+    const stored = getStoredTokens();
+    if (!stored?.accessToken) {
+      Promise.resolve().then(() => {
+        if (!active) return;
+        setUser(null);
+        setIsLoading(false);
+      });
+      return () => {
+        active = false;
+        setUnauthorizedHandler(null);
+      };
+    }
+
     apiFetch<SanitizedUser>("/api/v1/auth/me", { method: "GET" })
       .then((response) => {
         if (!active) return;
@@ -156,7 +169,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const requestEmailOtp = useCallback(
     async (email: string): Promise<EmailOtpRequestResponse> => {
       const response = await apiFetch<EmailOtpRequestResponse>(
-        "/api/v1/auth/email/request-code",
+        "/api/v1/auth/email/request-otp",
         {
           method: "POST",
           body: JSON.stringify({ email: email.trim().toLowerCase() }),
@@ -170,7 +183,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const verifyEmailOtp = useCallback(
     async (email: string, code: string): Promise<SanitizedUser> => {
       const response = await apiFetch<AuthTokensResponse>(
-        "/api/v1/auth/email/verify-code",
+        "/api/v1/auth/email/verify-otp",
         {
           method: "POST",
           body: JSON.stringify({

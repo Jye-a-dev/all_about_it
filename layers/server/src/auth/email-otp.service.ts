@@ -197,7 +197,7 @@ export class EmailOtpService {
       'AllAboutIT — Mã xác nhận đăng nhập',
       '',
       `Mã xác nhận của bạn: ${code}`,
-      'Mã có hiệu lực trong 10 phút và chỉ dùng được một lần.',
+      'Mã có hiệu lực trong 5 phút và chỉ dùng được một lần.',
       '',
       'Nếu bạn không yêu cầu đăng nhập, hãy bỏ qua email này.',
     ].join('\n');
@@ -213,7 +213,7 @@ export class EmailOtpService {
           ${code}
         </div>
         <p style="margin:0 0 8px;font-size:13px;color:#52525b;">
-          Mã có hiệu lực trong <strong>10 phút</strong> và chỉ sử dụng được một lần.
+          Mã có hiệu lực trong <strong>5 phút</strong> và chỉ sử dụng được một lần.
         </p>
         <p style="margin:0;font-size:12px;color:#71717a;">
           Bảo mật: Không chia sẻ mã này cho bất kỳ ai. Nếu bạn không yêu cầu đăng nhập, vui lòng bỏ qua email này.

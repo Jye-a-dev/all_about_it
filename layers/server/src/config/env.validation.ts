@@ -141,6 +141,14 @@ export const envSchema = z
     GITHUB_CLIENT_SECRET: z.string().optional().default(''),
     GOOGLE_CLIENT_ID: z.string().optional().default(''),
     GOOGLE_CLIENT_SECRET: z.string().optional().default(''),
+    GOOGLE_CALLBACK_URL: z
+      .string()
+      .trim()
+      .optional()
+      .default('')
+      .refine((value) => value.length === 0 || isValidUrlWithProtocols(value, ['http:', 'https:']), {
+        message: 'GOOGLE_CALLBACK_URL must be a valid http:// or https:// URL when provided',
+      }),
     SMTP_HOST: z.string().trim().min(1).default('smtp.gmail.com'),
     SMTP_PORT: portSchema(587),
     SMTP_USER: z.string().optional().default(''),

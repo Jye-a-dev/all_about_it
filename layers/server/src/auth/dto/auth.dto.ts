@@ -138,7 +138,7 @@ export class EmailOtpRequestResponseDto {
   @ApiProperty({ example: true })
   sent!: boolean;
 
-  @ApiProperty({ example: 600 })
+  @ApiProperty({ example: 300 })
   expiresInSeconds!: number;
 
   @ApiProperty({ example: 60 })

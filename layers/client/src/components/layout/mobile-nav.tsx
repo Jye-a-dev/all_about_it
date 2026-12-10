@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { LogIn, LogOut, Shield } from "lucide-react";
-import type { NavItem, Role } from "@/config/rbac.config";
+import { LogIn, LogOut } from "lucide-react";
+import type { NavItem } from "@/config/rbac.config";
 import { APP_COPY } from "@/constants/copy";
 import type { SanitizedUser } from "@/types/auth";
 import { Button } from "@/components/ui/button";
@@ -13,9 +13,7 @@ export interface MobileNavProps {
   pathname: string;
   navItems: readonly NavItem[];
   user: SanitizedUser | null;
-  role: Role;
   isAuthenticated: boolean;
-  roleBadgeStyles: Record<Role, string>;
   onClose: () => void;
   onOpenAuthModal: () => void;
   onLogout: () => Promise<void>;
@@ -26,19 +24,22 @@ export function MobileNav({
   pathname,
   navItems,
   user,
-  role,
   isAuthenticated,
-  roleBadgeStyles,
   onClose,
   onOpenAuthModal,
   onLogout,
 }: MobileNavProps) {
   if (!open) return null;
 
+  const safeItems = navItems.filter((item) => item.href !== "/admin");
+
   return (
     <div className="border-t border-zinc-200 bg-white px-4 py-3 md:hidden dark:border-zinc-800 dark:bg-zinc-950">
-      <nav aria-label="Mobile navigation" className="flex flex-col gap-1">
-        {navItems.map((item) => {
+      <nav
+        aria-label={APP_COPY.nav.mobileAriaLabel}
+        className="flex flex-col gap-1"
+      >
+        {safeItems.map((item) => {
           const active =
             item.href === "/"
               ? pathname === "/"
@@ -49,19 +50,13 @@ export function MobileNav({
               href={item.href}
               onClick={onClose}
               className={cn(
-                "flex min-h-[44px] items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+                "flex min-h-11 items-center rounded-lg px-3 py-2 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:outline-none dark:focus-visible:ring-zinc-100",
                 active
                   ? "bg-zinc-100 text-zinc-950 dark:bg-zinc-900 dark:text-zinc-50"
                   : "text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
               )}
             >
               <span>{item.label}</span>
-              {item.badge ? (
-                <span className="inline-flex items-center gap-1 rounded border border-zinc-300 bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px] font-medium text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
-                  <Shield className="h-3 w-3" />
-                  <span>{item.badge}</span>
-                </span>
-              ) : null}
             </Link>
           );
         })}
@@ -71,16 +66,20 @@ export function MobileNav({
         {isAuthenticated && user ? (
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
+              {user.avatarUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={user.avatarUrl}
+                  alt={user.username}
+                  className="h-6 w-6 rounded-full object-cover"
+                />
+              ) : (
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-zinc-200 font-mono text-[11px] font-semibold text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200">
+                  {user.username.slice(0, 1).toUpperCase()}
+                </span>
+              )}
               <span className="truncate text-xs font-medium text-zinc-900 dark:text-zinc-100">
                 {user.username}
-              </span>
-              <span
-                className={cn(
-                  "shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium",
-                  roleBadgeStyles[role]
-                )}
-              >
-                {role}
               </span>
             </div>
             <Button
@@ -91,7 +90,7 @@ export function MobileNav({
                 onClose();
                 void onLogout();
               }}
-              className="min-h-[44px] gap-1.5"
+              className="min-h-11 gap-1.5 text-red-700 hover:bg-red-50 hover:text-red-800 dark:text-red-400 dark:hover:bg-red-950/40"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span>{APP_COPY.nav.signOut}</span>
@@ -105,7 +104,7 @@ export function MobileNav({
               onClose();
               onOpenAuthModal();
             }}
-            className="min-h-[44px] w-full gap-1.5"
+            className="min-h-11 w-full gap-1.5"
           >
             <LogIn className="h-4 w-4" />
             <span>{APP_COPY.nav.signIn}</span>

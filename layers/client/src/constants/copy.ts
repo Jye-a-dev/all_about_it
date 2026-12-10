@@ -21,16 +21,22 @@ export const APP_COPY = {
     switchToDark: "Chuyển sang giao diện tối",
     signIn: "Đăng nhập",
     signOut: "Đăng xuất",
-    myPresets: "My Presets",
-    adminConsole: "Bảng điều khiển Quản trị",
+    myPresets: "Dự án của tôi",
+    adminConsole: "Quản trị hệ thống",
     loadingSession: "Đang tải phiên làm việc",
   },
   footer: {
-    tagline: "Cẩm nang Nhập môn & Thực hành IT/CNTT cho người mới",
+    tagline:
+      "Cẩm nang nhập môn & thực hành Công nghệ Thông tin dành cho người mới bắt đầu.",
+    exploreHeading: "Khám phá",
+    resourcesHeading: "Tài nguyên",
     links: {
-      architecture: "Trang chủ",
+      architecture: "Tổng quan",
       skillTree: "Lộ trình học",
       calculator: "Gợi ý công nghệ",
+      presets: "Dự án của tôi",
+      guide: "Hướng dẫn sử dụng",
+      github: "Mã nguồn GitHub",
     },
   },
   minimalShell: {
@@ -368,6 +374,16 @@ export const PRESETS_COPY = {
     cliHeading: "Lệnh khởi tạo nhanh với CLI",
     envHeading: "Nội dung .env đã sinh (Locked Ports)",
     noEnvFallback: "# Chưa có nội dung .env cho cấu hình này.",
+    exportHeading: "Xuất cấu hình nhanh (1-Click Export)",
+    exportDescription:
+      "Đẩy cấu hình Preset lên kho lưu trữ cá nhân hoặc tải trực tiếp tệp .env để khởi tạo dự án.",
+    exportGithubLabel: "Xuất sang GitHub",
+    exportDriveLabel: "Xuất sang Google Drive",
+    downloadEnvLabel: "Tải tệp .env",
+    exportingLabel: "Đang xuất...",
+    exportSuccessPrefix: "Đã xuất thành công:",
+    exportErrorFallback:
+      "Không thể xuất cấu hình. Vui lòng kiểm tra quyền kết nối OAuth hoặc thử lại sau.",
   },
   editModal: {
     title: "Chỉnh sửa Preset",
@@ -408,7 +424,7 @@ export const ADMIN_COPY = {
     closeLabel: "Đóng",
   },
   dashboard: {
-    badge: "SHELL-02 · SCR-07 · Trung tâm Quản trị & Đồng bộ CMS",
+    badge: "Trung tâm Quản trị & Đồng bộ CMS",
     title: "Tổng quan Hệ thống & Đồng bộ 1 Chiều CMS",
     subtitle:
       "Theo dõi quy mô dữ liệu hiện hành và kích hoạt luồng đồng bộ chỉ đọc 1 chiều từ Google Sheets (Framework) và Google Drive (Knowledge / Programming_Language).",
@@ -455,6 +471,15 @@ export const ADMIN_COPY = {
         field: "Trường (Field)",
         message: "Chi tiết lỗi",
       },
+    },
+    telemetry: {
+      heading: "Đồng bộ GitHub Telemetry",
+      description:
+        "Cập nhật số sao (stars) và thời điểm commit gần nhất của các TechStack từ GitHub API.",
+      triggerButton: "Đồng bộ GitHub Telemetry",
+      runningButton: "Đang cập nhật Telemetry...",
+      successTitle: "Đã cập nhật GitHub Telemetry thành công",
+      errorFallback: "Không thể đồng bộ GitHub Telemetry.",
     },
   },
   stacks: {
@@ -583,10 +608,10 @@ export const ADMIN_COPY = {
 } as const;
 
 export const AUTH_MODAL_COPY = {
-  eyebrow: "ALLABOUTIT AUTH",
+  eyebrow: "Xác thực tài khoản",
   title: "Đăng nhập tài khoản",
   subtitle:
-    "Lưu tiến độ học tập trên Skill Tree, quản lý cấu hình kiến trúc cá nhân và sử dụng trợ lý tra cứu.",
+    "Lưu tiến độ học tập trên Lộ trình học, quản lý cấu hình dự án cá nhân và đồng bộ nhanh.",
   closeAriaLabel: "Đóng hộp thoại đăng nhập",
   githubButton: "Tiếp tục với GitHub",
   googleButton: "Tiếp tục với Google",
@@ -595,14 +620,14 @@ export const AUTH_MODAL_COPY = {
   emailPlaceholder: "ban@example.com",
   invalidEmailError: "Vui lòng nhập địa chỉ email hợp lệ",
   sendOtpError: "Không thể gửi mã xác nhận. Vui lòng thử lại",
-  sendOtpButton: "Gửi mã xác nhận 6 ký tự",
+  sendOtpButton: "Gửi mã xác thực 6 ký tự",
   otpSentPrefix: "Mã đã gửi tới",
   changeEmailButton: "Đổi email",
-  otpLabel: "Mã xác nhận 6 ký tự",
-  otpIncompleteError: "Vui lòng nhập đủ 6 ký tự xác nhận",
-  otpInvalidError: "Mã xác nhận không hợp lệ hoặc đã hết hạn",
-  verifyOtpButton: "Xác nhận & Đăng nhập",
-  otpValidity: "Hiệu lực 10 phút",
+  otpLabel: "Mã xác thực 6 ký tự",
+  otpIncompleteError: "Vui lòng nhập đủ 6 ký tự xác thực",
+  otpInvalidError: "Mã xác thực không hợp lệ hoặc đã hết hạn",
+  verifyOtpButton: "Xác nhận đăng nhập",
+  otpValidity: "Hiệu lực 5 phút",
   resendCode: "Gửi lại mã",
 } as const;
 
@@ -620,12 +645,16 @@ export const ERROR_PAGES_COPY = {
       "Tài khoản hiện tại không có quyền mở khu vực quản trị hoặc chức năng này.",
     currentRoleLabel: "Vai trò hiện tại:",
     backHomeLabel: "Quay về Trang chủ",
+    skillTreeLabel: "Mở Lộ trình học",
   },
   e404: {
-    title: "404 - Không tìm thấy trang",
+    statusCode: "404",
+    title: "Không tìm thấy trang",
     description:
       "Trang bạn đang tìm kiếm không tồn tại, đã được di chuyển hoặc đường dẫn chưa chính xác.",
-    backHomeLabel: "Quay về Trang chủ",
+    backHomeLabel: "Trang chủ",
+    skillTreeLabel: "Lộ trình học",
+    calculatorLabel: "Gợi ý công nghệ",
   },
   e429: {
     statusCode: "429",
