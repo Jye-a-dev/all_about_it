@@ -14,6 +14,7 @@ import { ArrowLeft, Loader2, Mail, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AUTH_MODAL_COPY } from "@/constants/copy";
 import { ApiError } from "@/lib/api-client";
+import { sanitizeRedirectPath } from "@/lib/redirect";
 import { useAuth } from "@/providers/auth-provider";
 
 function GitHubIcon({ className }: { className?: string }) {
@@ -72,8 +73,11 @@ export function AuthSignInPanel({
     verifyEmailOtp,
   } = useAuth();
 
-  const effectiveRedirect =
-    redirectPath ?? (pathname === "/401" ? "/" : pathname);
+  const currentSearch =
+    typeof window !== "undefined" ? window.location.search : "";
+  const effectiveRedirect = sanitizeRedirectPath(
+    redirectPath ?? `${pathname}${currentSearch}`
+  );
 
   const [step, setStep] = useState<"email" | "otp">("email");
   const [email, setEmail] = useState("");

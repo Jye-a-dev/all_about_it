@@ -139,6 +139,14 @@ export const envSchema = z
     TEST_ADMIN_GITHUB_ID: z.string().trim().optional().default(''),
     GITHUB_CLIENT_ID: z.string().optional().default(''),
     GITHUB_CLIENT_SECRET: z.string().optional().default(''),
+    GITHUB_CALLBACK_URL: z
+      .string()
+      .trim()
+      .optional()
+      .default('')
+      .refine((value) => value.length === 0 || isValidUrlWithProtocols(value, ['http:', 'https:']), {
+        message: 'GITHUB_CALLBACK_URL must be a valid http:// or https:// URL when provided',
+      }),
     GOOGLE_CLIENT_ID: z.string().optional().default(''),
     GOOGLE_CLIENT_SECRET: z.string().optional().default(''),
     GOOGLE_CALLBACK_URL: z
@@ -321,8 +329,21 @@ export function validateEnv(config: Record<string, unknown>): EnvConfig {
       ? parsed.data.ENABLE_SWAGGER === 'true'
       : parsed.data.NODE_ENV !== 'production';
 
+  const appUrl = parsed.data.APP_URL.replace(/\/+$/, '');
+  const apiPrefix = parsed.data.API_PREFIX.replace(/^\/+|\/+$/g, '');
+  const githubCallbackUrl =
+    parsed.data.GITHUB_CALLBACK_URL && parsed.data.GITHUB_CALLBACK_URL.length > 0
+      ? parsed.data.GITHUB_CALLBACK_URL
+      : `${appUrl}/${apiPrefix}/v1/auth/github/callback`;
+  const googleCallbackUrl =
+    parsed.data.GOOGLE_CALLBACK_URL && parsed.data.GOOGLE_CALLBACK_URL.length > 0
+      ? parsed.data.GOOGLE_CALLBACK_URL
+      : `${appUrl}/${apiPrefix}/v1/auth/google/callback`;
+
   return {
     ...parsed.data,
+    GITHUB_CALLBACK_URL: githubCallbackUrl,
+    GOOGLE_CALLBACK_URL: googleCallbackUrl,
     CMS_SYNC_CRON_ENABLED: cronEnabled,
     ENABLE_SWAGGER: swaggerEnabled,
   };

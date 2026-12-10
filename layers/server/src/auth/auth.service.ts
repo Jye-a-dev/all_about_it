@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   InternalServerErrorException,
+  Logger,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -68,8 +69,22 @@ interface OAuthStatePayload {
   createdAt: number;
 }
 
+const LOOP_REDIRECT_PATHS = ['/auth/callback', '/401', '/403', '/429', '/500'] as const;
+
+function hasControlCharacters(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 32 || code === 127) {
+      return true;
+    }
+  }
+  return false;
+}
+
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     private readonly prismaService: PrismaService,
     private readonly redisService: RedisService,
@@ -81,10 +96,31 @@ export class AuthService {
   sanitizeRedirectPath(rawRedirect?: string): string {
     if (!rawRedirect) return '/';
     const trimmed = rawRedirect.trim();
-    if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.startsWith('/\\')) {
+    if (
+      trimmed.length === 0 ||
+      !trimmed.startsWith('/') ||
+      trimmed.startsWith('//') ||
+      trimmed.includes('\\') ||
+      hasControlCharacters(trimmed)
+    ) {
       return '/';
     }
-    return trimmed;
+
+    try {
+      const parsed = new URL(trimmed, 'http://localhost');
+      if (parsed.origin !== 'http://localhost') {
+        return '/';
+      }
+      const isLoopPath = LOOP_REDIRECT_PATHS.some(
+        (loopPath) => parsed.pathname === loopPath || parsed.pathname.startsWith(`${loopPath}/`),
+      );
+      if (isLoopPath) {
+        return '/';
+      }
+      return trimmed;
+    } catch {
+      return '/';
+    }
   }
 
   buildPortalCallbackRedirect(tokens: AuthTokensResponse, redirectPath: string): string {
@@ -92,16 +128,39 @@ export class AuthService {
       .get('CLIENT_PORTAL_URL', { infer: true })
       .replace(/\/+$/, '');
     const safeRedirect = this.sanitizeRedirectPath(redirectPath);
-    const params = new URLSearchParams({
+    const fragmentParams = new URLSearchParams({
       accessToken: tokens.accessToken,
       refreshToken: tokens.refreshToken,
+      redirect: safeRedirect,
+    });
+    return `${portalUrl}/auth/callback#${fragmentParams.toString()}`;
+  }
+
+  buildPortalErrorRedirect(
+    errorCode: string,
+    provider: 'github' | 'google',
+    redirectPath?: string,
+  ): string {
+    const portalUrl = this.configService
+      .get('CLIENT_PORTAL_URL', { infer: true })
+      .replace(/\/+$/, '');
+    const safeError = /^[a-z0-9_]+$/i.test(errorCode) ? errorCode.toLowerCase() : 'oauth_callback_failed';
+    const safeRedirect = this.sanitizeRedirectPath(redirectPath);
+    const params = new URLSearchParams({
+      error: safeError,
+      provider,
       redirect: safeRedirect,
     });
     return `${portalUrl}/auth/callback?${params.toString()}`;
   }
 
   async createGitHubAuthorizeUrl(redirect?: string): Promise<string> {
-    const clientId = this.requireGitHubClientId();
+    const clientId = (this.configService.get('GITHUB_CLIENT_ID', { infer: true }) ?? '').trim();
+    if (clientId.length === 0) {
+      this.logger.warn('GitHub OAuth requested but GITHUB_CLIENT_ID is not configured');
+      return this.buildPortalErrorRedirect('oauth_not_configured', 'github', redirect);
+    }
+
     const state = randomBytes(24).toString('hex');
     const safeRedirect = this.sanitizeRedirectPath(redirect);
 
@@ -133,6 +192,7 @@ export class AuthService {
     const storedState = await this.consumeOAuthState(state, 'github');
     const clientId = this.requireGitHubClientId();
     const clientSecret = this.requireGitHubClientSecret();
+    const redirectUri = this.buildServerCallbackUrl('github');
 
     const tokenPayload = await this.postForm<GitHubOAuthTokenResponse>(
       'https://github.com/login/oauth/access_token',
@@ -140,6 +200,7 @@ export class AuthService {
         client_id: clientId,
         client_secret: clientSecret,
         code,
+        redirect_uri: redirectUri,
       },
       'GitHub',
     );
@@ -161,7 +222,12 @@ export class AuthService {
   }
 
   async createGoogleAuthorizeUrl(redirect?: string): Promise<string> {
-    const clientId = this.requireGoogleClientId();
+    const clientId = (this.configService.get('GOOGLE_CLIENT_ID', { infer: true }) ?? '').trim();
+    if (clientId.length === 0) {
+      this.logger.warn('Google OAuth requested but GOOGLE_CLIENT_ID is not configured');
+      return this.buildPortalErrorRedirect('oauth_not_configured', 'google', redirect);
+    }
+
     const state = randomBytes(24).toString('hex');
     const safeRedirect = this.sanitizeRedirectPath(redirect);
 
@@ -187,6 +253,44 @@ export class AuthService {
     });
 
     return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
+  }
+
+  async handleOAuthProviderCallback(
+    provider: 'github' | 'google',
+    query: { code?: string; state?: string; error?: string },
+  ): Promise<string> {
+    if (query.error) {
+      const recoveredRedirect = await this.tryConsumeStateRedirect(query.state, provider);
+      const safeError = query.error === 'access_denied' ? 'access_denied' : 'oauth_provider_error';
+      this.logger.warn(`OAuth ${provider} callback returned error: ${safeError}`);
+      return this.buildPortalErrorRedirect(safeError, provider, recoveredRedirect);
+    }
+
+    const code = query.code?.trim();
+    const state = query.state?.trim();
+    if (!code || !state) {
+      this.logger.warn(`OAuth ${provider} callback missing code or state`);
+      return this.buildPortalErrorRedirect('invalid_callback_params', provider, '/');
+    }
+
+    try {
+      const result =
+        provider === 'github'
+          ? await this.handleGitHubCallback(code, state)
+          : await this.handleGoogleCallback(code, state);
+      return this.buildPortalCallbackRedirect(result.tokens, result.redirect);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown OAuth callback error';
+      this.logger.warn(`OAuth ${provider} callback failed: ${message}`);
+
+      let errorCode = 'oauth_callback_failed';
+      if (error instanceof UnauthorizedException && message.includes('OAuth state')) {
+        errorCode = 'invalid_state';
+      } else if (error instanceof InternalServerErrorException && message.includes('not configured')) {
+        errorCode = 'oauth_not_configured';
+      }
+      return this.buildPortalErrorRedirect(errorCode, provider, '/');
+    }
   }
 
   async handleGoogleCallback(
@@ -434,13 +538,20 @@ export class AuthService {
     }
 
     const blacklistKey = `${AUTH_BLACKLIST_PREFIX}${payload.jti}`;
-    const isBlacklisted = await this.redisService.getClient().get(blacklistKey);
+    const isBlacklisted =
+      typeof this.redisService.getValue === 'function'
+        ? await this.redisService.getValue(blacklistKey)
+        : await this.redisService.getClient().get(blacklistKey);
     if (isBlacklisted) {
       throw new UnauthorizedException('Refresh token has been revoked');
     }
 
     const remainingTtl = Math.max(1, payload.exp - Math.floor(Date.now() / 1000));
-    await this.redisService.getClient().set(blacklistKey, '1', 'EX', remainingTtl);
+    if (typeof this.redisService.setValue === 'function') {
+      await this.redisService.setValue(blacklistKey, '1', remainingTtl);
+    } else {
+      await this.redisService.getClient().set(blacklistKey, '1', 'EX', remainingTtl);
+    }
 
     const user = await this.prismaService.user.findUnique({
       where: { id: payload.sub },
@@ -456,9 +567,12 @@ export class AuthService {
   async logout(user: AuthenticatedUser, refreshToken?: string): Promise<{ loggedOut: boolean }> {
     const nowSeconds = Math.floor(Date.now() / 1000);
     const accessTtl = Math.max(1, user.exp - nowSeconds);
-    await this.redisService
-      .getClient()
-      .set(`${AUTH_BLACKLIST_PREFIX}${user.jti}`, '1', 'EX', accessTtl);
+    const accessBlacklistKey = `${AUTH_BLACKLIST_PREFIX}${user.jti}`;
+    if (typeof this.redisService.setValue === 'function') {
+      await this.redisService.setValue(accessBlacklistKey, '1', accessTtl);
+    } else {
+      await this.redisService.getClient().set(accessBlacklistKey, '1', 'EX', accessTtl);
+    }
 
     if (refreshToken) {
       const secret = this.configService.get('JWT_SECRET', { infer: true });
@@ -468,9 +582,12 @@ export class AuthService {
         });
         if (refreshPayload.type === 'refresh' && refreshPayload.jti && refreshPayload.exp) {
           const refreshTtl = Math.max(1, refreshPayload.exp - nowSeconds);
-          await this.redisService
-            .getClient()
-            .set(`${AUTH_BLACKLIST_PREFIX}${refreshPayload.jti}`, '1', 'EX', refreshTtl);
+          const refreshBlacklistKey = `${AUTH_BLACKLIST_PREFIX}${refreshPayload.jti}`;
+          if (typeof this.redisService.setValue === 'function') {
+            await this.redisService.setValue(refreshBlacklistKey, '1', refreshTtl);
+          } else {
+            await this.redisService.getClient().set(refreshBlacklistKey, '1', 'EX', refreshTtl);
+          }
         }
       } catch {
         // Ignore invalid/expired refresh tokens during logout.
@@ -675,6 +792,22 @@ export class AuthService {
     return `${base.slice(0, 19)}_${suffix}`;
   }
 
+  private async tryConsumeStateRedirect(
+    state: string | undefined,
+    expectedProvider: 'github' | 'google',
+  ): Promise<string> {
+    if (!state || state.trim().length === 0) {
+      return '/';
+    }
+    const stateKey = `${AUTH_OAUTH_STATE_PREFIX}${state.trim()}`;
+    const storedState = await this.redisService.getJson<OAuthStatePayload>(stateKey);
+    if (!storedState || (storedState.provider && storedState.provider !== expectedProvider)) {
+      return '/';
+    }
+    await this.redisService.del(stateKey);
+    return this.sanitizeRedirectPath(storedState.redirect);
+  }
+
   private async consumeOAuthState(
     state: string,
     expectedProvider: 'github' | 'google',
@@ -689,13 +822,10 @@ export class AuthService {
   }
 
   private buildServerCallbackUrl(provider: 'github' | 'google'): string {
-    if (provider === 'google') {
-      const configuredGoogleCallback = (
-        this.configService.get('GOOGLE_CALLBACK_URL', { infer: true }) ?? ''
-      ).trim();
-      if (configuredGoogleCallback.length > 0) {
-        return configuredGoogleCallback;
-      }
+    const envKey = provider === 'github' ? 'GITHUB_CALLBACK_URL' : 'GOOGLE_CALLBACK_URL';
+    const configuredCallback = (this.configService.get(envKey, { infer: true }) ?? '').trim();
+    if (configuredCallback.length > 0) {
+      return configuredCallback;
     }
     const appUrl = this.configService.get('APP_URL', { infer: true }).replace(/\/+$/, '');
     const apiPrefix = this.configService

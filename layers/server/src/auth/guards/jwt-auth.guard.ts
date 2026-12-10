@@ -70,9 +70,11 @@ export class JwtAuthGuard implements CanActivate {
       throw new UnauthorizedException('Malformed access token payload');
     }
 
-    const isBlacklisted = await this.redisService
-      .getClient()
-      .get(`${AUTH_BLACKLIST_PREFIX}${payload.jti}`);
+    const blacklistKey = `${AUTH_BLACKLIST_PREFIX}${payload.jti}`;
+    const isBlacklisted =
+      typeof this.redisService.getValue === 'function'
+        ? await this.redisService.getValue(blacklistKey)
+        : await this.redisService.getClient().get(blacklistKey);
 
     if (isBlacklisted) {
       throw new UnauthorizedException('Token has been revoked');

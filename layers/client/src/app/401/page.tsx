@@ -5,19 +5,11 @@ import { useSearchParams } from "next/navigation";
 import { AuthSignInPanel } from "@/components/auth/auth-modal";
 import { MinimalShell } from "@/components/layout/minimal-shell";
 import { ERROR_PAGES_COPY } from "@/constants/copy";
-
-function sanitizeRedirect(raw: string | null): string {
-  if (!raw) return "/";
-  const trimmed = raw.trim();
-  if (!trimmed.startsWith("/") || trimmed.startsWith("//")) {
-    return "/";
-  }
-  return trimmed;
-}
+import { sanitizeRedirectPath } from "@/lib/redirect";
 
 function UnauthorizedContent() {
   const searchParams = useSearchParams();
-  const redirectPath = sanitizeRedirect(searchParams.get("redirect"));
+  const redirectPath = sanitizeRedirectPath(searchParams.get("redirect"));
 
   return (
     <MinimalShell

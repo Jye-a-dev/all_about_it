@@ -106,6 +106,39 @@ export class RedisService implements OnModuleDestroy {
     return this.client;
   }
 
+  async getValue(key: string): Promise<string | null> {
+    if (this.shouldUseFallback()) {
+      const entry = this.memoryFallback.get(key);
+      if (!entry) {
+        return null;
+      }
+      if (entry.expiresAt !== null && Date.now() >= entry.expiresAt) {
+        this.memoryFallback.delete(key);
+        return null;
+      }
+      return entry.value;
+    }
+
+    return this.client.get(key);
+  }
+
+  async setValue(key: string, value: string, ttlSeconds?: number): Promise<void> {
+    if (this.shouldUseFallback()) {
+      const expiresAt =
+        ttlSeconds !== undefined && ttlSeconds > 0
+          ? Date.now() + Math.floor(ttlSeconds) * 1000
+          : null;
+      this.memoryFallback.set(key, { value, expiresAt });
+      return;
+    }
+
+    if (ttlSeconds !== undefined && ttlSeconds > 0) {
+      await this.client.set(key, value, 'EX', Math.floor(ttlSeconds));
+      return;
+    }
+    await this.client.set(key, value);
+  }
+
   async getJson<T>(key: string): Promise<T | null> {
     if (this.shouldUseFallback()) {
       const entry = this.memoryFallback.get(key);

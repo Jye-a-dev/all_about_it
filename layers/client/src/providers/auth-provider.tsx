@@ -22,6 +22,7 @@ import {
   setStoredTokens,
   setUnauthorizedHandler,
 } from "@/lib/api-client";
+import { sanitizeRedirectPath } from "@/lib/redirect";
 import type {
   AuthTokenPair,
   AuthTokensResponse,
@@ -52,13 +53,30 @@ export interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-function sanitizeClientRedirect(raw?: string): string {
-  if (!raw) return "/";
-  const trimmed = raw.trim();
-  if (!trimmed.startsWith("/") || trimmed.startsWith("//")) {
-    return "/";
+function extractSanitizedUser(payload: unknown): SanitizedUser | null {
+  if (!payload || typeof payload !== "object") {
+    return null;
   }
-  return trimmed;
+  const root = payload as Record<string, unknown>;
+  const dataLevel =
+    root.data && typeof root.data === "object"
+      ? (root.data as Record<string, unknown>)
+      : root;
+  const candidate =
+    dataLevel.user && typeof dataLevel.user === "object"
+      ? (dataLevel.user as Record<string, unknown>)
+      : dataLevel;
+
+  if (typeof candidate.id !== "string" || typeof candidate.username !== "string") {
+    return null;
+  }
+
+  return {
+    ...(candidate as unknown as SanitizedUser),
+    role: normalizeRole(
+      typeof candidate.role === "string" ? candidate.role : undefined
+    ),
+  };
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -88,10 +106,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const response = await apiFetch<SanitizedUser>("/api/v1/auth/me", {
         method: "GET",
       });
-      const normalizedUser: SanitizedUser = {
-        ...response.data,
-        role: normalizeRole(response.data.role),
-      };
+      const normalizedUser = extractSanitizedUser(response);
       setUser(normalizedUser);
       return normalizedUser;
     } catch {
@@ -104,12 +119,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true;
+    const isCallbackRoute = pathname.startsWith("/auth/callback");
+
     setUnauthorizedHandler(() => {
       setUser(null);
-      if (!canAccessRoute("GUEST", pathname)) {
+      if (!isCallbackRoute && !canAccessRoute("GUEST", pathname)) {
         router.replace(`/401?redirect=${encodeURIComponent(pathname)}`);
       }
     });
+
+    if (isCallbackRoute) {
+      return () => {
+        active = false;
+        setUnauthorizedHandler(null);
+      };
+    }
 
     const stored = getStoredTokens();
     if (!stored?.accessToken) {
@@ -127,10 +151,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     apiFetch<SanitizedUser>("/api/v1/auth/me", { method: "GET" })
       .then((response) => {
         if (!active) return;
-        setUser({
-          ...response.data,
-          role: normalizeRole(response.data.role),
-        });
+        setUser(extractSanitizedUser(response));
       })
       .catch(() => {
         if (!active) return;
@@ -148,7 +169,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const loginWithGitHub = useCallback((redirectPath?: string) => {
     if (typeof window !== "undefined") {
-      const target = sanitizeClientRedirect(redirectPath);
+      const target = sanitizeRedirectPath(redirectPath);
       const query = new URLSearchParams({ redirect: target }).toString();
       // /api/v1/auth/github is a backend 302 OAuth redirect, not a Next.js route
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination
@@ -158,7 +179,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const loginWithGoogle = useCallback((redirectPath?: string) => {
     if (typeof window !== "undefined") {
-      const target = sanitizeClientRedirect(redirectPath);
+      const target = sanitizeRedirectPath(redirectPath);
       const query = new URLSearchParams({ redirect: target }).toString();
       // /api/v1/auth/google is a backend 302 OAuth redirect, not a Next.js route
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination
@@ -237,9 +258,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const setSessionFromTokens = useCallback(
     async (tokens: AuthTokenPair): Promise<SanitizedUser | null> => {
       setStoredTokens(tokens);
-      return refreshSession();
+      setIsLoading(true);
+      try {
+        const response = await apiFetch<SanitizedUser>("/api/v1/auth/me", {
+          method: "GET",
+        });
+        const normalizedUser = extractSanitizedUser(response);
+        setUser(normalizedUser);
+        return normalizedUser;
+      } catch (error) {
+        setUser(null);
+        throw error;
+      } finally {
+        setIsLoading(false);
+      }
     },
-    [refreshSession]
+    []
   );
 
   const logout = useCallback(async (): Promise<void> => {
