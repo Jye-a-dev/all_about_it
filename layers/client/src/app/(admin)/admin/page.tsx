@@ -189,7 +189,7 @@ export default function AdminDashboardPage() {
                 variant="outline"
                 size="sm"
                 onClick={() => void loadStats()}
-                className="mt-3 min-h-11-2"
+                className="mt-3 min-h-11 gap-2"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
                 <span>{ADMIN_COPY.common.retryLabel}</span>

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { LogIn, LogOut, Shield } from "lucide-react";
 import type { NavItem, Role } from "@/config/rbac.config";
+import { APP_COPY } from "@/constants/copy";
 import type { SanitizedUser } from "@/types/auth";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/utils/cn";
@@ -93,7 +94,7 @@ export function MobileNav({
               className="min-h-[44px] gap-1.5"
             >
               <LogOut className="h-3.5 w-3.5" />
-              <span>Đăng xuất</span>
+              <span>{APP_COPY.nav.signOut}</span>
             </Button>
           </div>
         ) : (
@@ -107,7 +108,7 @@ export function MobileNav({
             className="min-h-[44px] w-full gap-1.5"
           >
             <LogIn className="h-4 w-4" />
-            <span>Đăng nhập</span>
+            <span>{APP_COPY.nav.signIn}</span>
           </Button>
         )}
       </div>

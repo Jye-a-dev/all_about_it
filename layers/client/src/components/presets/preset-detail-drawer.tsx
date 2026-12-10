@@ -6,6 +6,15 @@ import { Button } from "@/components/ui/button";
 import { PRESETS_COPY } from "@/constants/copy";
 import type { PresetRecord } from "@/types/calculator";
 
+const LAYER_LOCKED_PORTS: Readonly<Record<string, number>> = {
+  client: 5000,
+  server: 3000,
+  ai: 3100,
+  desktop: 7000,
+  mobile: 8000,
+  blockchain: 9000,
+};
+
 interface PresetDetailDrawerProps {
   preset: PresetRecord;
   onClose: () => void;
@@ -76,14 +85,22 @@ export default function PresetDetailDrawer({
             <div className="mt-3 grid gap-2 sm:grid-cols-2">
               {layerEntries.map(([layer, value]) => {
                 const displayVal = Array.isArray(value) ? value.join(", ") : value;
+                const lockedPort = LAYER_LOCKED_PORTS[layer.toLowerCase()];
                 return (
                   <div
                     key={layer}
                     className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 dark:border-zinc-800 dark:bg-zinc-900"
                   >
-                    <p className="font-mono text-[11px] uppercase text-zinc-500 dark:text-zinc-400">
-                      {layer}
-                    </p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-mono text-[11px] uppercase text-zinc-500 dark:text-zinc-400">
+                        {layer}
+                      </p>
+                      {lockedPort ? (
+                        <span className="rounded border border-zinc-300 bg-white px-1.5 py-0.5 font-mono text-[10px] font-medium text-zinc-700 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-300">
+                          :{lockedPort}
+                        </span>
+                      ) : null}
+                    </div>
                     <p className="mt-0.5 truncate text-xs font-medium text-zinc-900 dark:text-zinc-100">
                       {displayVal}
                     </p>

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Role } from "@/config/rbac.config";
 import { AuthModal, Can, RoleGuard } from "@/components/auth";
 import { AdminSidebar } from "@/components/layout/admin-sidebar";
+import { Footer } from "@/components/layout/footer";
 import { MinimalShell } from "@/components/layout/minimal-shell";
 import { Navbar } from "@/components/layout/navbar";
 
@@ -140,7 +141,28 @@ describe("RBAC UI & Layout Components", () => {
 
         expect(screen.getByText("My Presets")).toBeInTheDocument();
         expect(screen.queryByText("Admin")).not.toBeInTheDocument();
+        expect(screen.queryByText("ADMIN")).not.toBeInTheDocument();
         expect(screen.queryByText("admin-secret")).not.toBeInTheDocument();
+        unmount();
+      }
+    });
+
+    it("hides /admin and ADMIN badge in MobileNav and Footer for GUEST, MEMBER, CONTRIBUTOR", () => {
+      for (const role of ["GUEST", "MEMBER", "CONTRIBUTOR"] as const) {
+        setRoleState(role);
+        const { unmount } = render(
+          <>
+            <Navbar />
+            <Footer />
+          </>
+        );
+
+        fireEvent.click(
+          screen.getByRole("button", { name: "Mở menu điều hướng" })
+        );
+        expect(screen.queryByText("Admin")).not.toBeInTheDocument();
+        expect(screen.queryByText("ADMIN")).not.toBeInTheDocument();
+        expect(screen.queryByRole("link", { name: /admin/i })).not.toBeInTheDocument();
         unmount();
       }
     });

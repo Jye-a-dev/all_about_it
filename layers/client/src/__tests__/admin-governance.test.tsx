@@ -160,6 +160,11 @@ describe("SCR-08, SCR-09, SCR-10 Admin Governance Pages", () => {
     );
     fireEvent.change(roleSelect, { target: { value: "CONTRIBUTOR" } });
 
+    const confirmBtn = await screen.findByRole("button", {
+      name: ADMIN_COPY.users.confirmModal.confirmLabel,
+    });
+    fireEvent.click(confirmBtn);
+
     await waitFor(() => {
       expect(mockUpdateAdminUserRole).toHaveBeenCalledWith(
         "u-2",
@@ -167,6 +172,85 @@ describe("SCR-08, SCR-09, SCR-10 Admin Governance Pages", () => {
       );
       expect(
         screen.getByText(ADMIN_COPY.users.roleUpdateSuccess)
+      ).toBeInTheDocument();
+    });
+  });
+
+  it("SCR-08: blocks forbidden internal port 5432 in StackFormModal", async () => {
+    mockFetchAdminStacks.mockResolvedValueOnce({
+      items: [],
+      meta: { page: 1, limit: 20, total: 0, totalPages: 1 },
+    });
+
+    render(<AdminStacksPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText(ADMIN_COPY.stacks.emptyTitle)).toBeInTheDocument();
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: ADMIN_COPY.stacks.createButton })
+    );
+
+    const nameInput = await screen.findByLabelText(
+      ADMIN_COPY.stacks.modal.nameLabel
+    );
+    const portInput = screen.getByLabelText(ADMIN_COPY.stacks.modal.portLabel);
+    fireEvent.change(nameInput, { target: { value: "Bad Stack" } });
+    fireEvent.change(portInput, { target: { value: "5432" } });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: ADMIN_COPY.stacks.modal.submitCreate })
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(ADMIN_COPY.stacks.modal.forbiddenPortError)
+      ).toBeInTheDocument();
+    });
+  });
+
+  it("SCR-10: displays backend 400 error when demoting last ADMIN", async () => {
+    mockFetchAdminUsers.mockResolvedValueOnce({
+      items: [
+        {
+          id: "u-admin",
+          githubId: "111",
+          username: "sole_admin",
+          email: "admin@example.com",
+          avatarUrl: null,
+          role: "ADMIN",
+          createdAt: "2026-12-01T00:00:00.000Z",
+          updatedAt: "2026-12-01T00:00:00.000Z",
+          _count: { presets: 1, skillProgress: 0, aiLogs: 0 },
+        },
+      ],
+      meta: { page: 1, limit: 20, total: 1, totalPages: 1 },
+    });
+
+    mockUpdateAdminUserRole.mockRejectedValueOnce(
+      new Error("Cannot demote the last remaining ADMIN user")
+    );
+
+    render(<AdminUsersPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText("sole_admin")).toBeInTheDocument();
+    });
+
+    const roleSelect = screen.getByLabelText(
+      `${ADMIN_COPY.users.tableHeaders.updateRole} sole_admin`
+    );
+    fireEvent.change(roleSelect, { target: { value: "MEMBER" } });
+
+    const confirmBtn = await screen.findByRole("button", {
+      name: ADMIN_COPY.users.confirmModal.confirmLabel,
+    });
+    fireEvent.click(confirmBtn);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("Cannot demote the last remaining ADMIN user")
       ).toBeInTheDocument();
     });
   });

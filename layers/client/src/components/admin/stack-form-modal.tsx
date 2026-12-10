@@ -32,6 +32,17 @@ const TEMPLATE_STATUSES: readonly TemplateStatus[] = [
   "ARCHIVED",
 ];
 
+const FORBIDDEN_INTERNAL_PORTS = new Set<number>([5432, 6379]);
+
+const LAYER_LOCKED_PORTS: Readonly<Record<string, number>> = {
+  client: 5000,
+  server: 3000,
+  ai: 3100,
+  desktop: 7000,
+  mobile: 8000,
+  blockchain: 9000,
+};
+
 interface StackFormModalProps {
   stack: TechStackItem | null;
   isSubmitting: boolean;
@@ -64,6 +75,7 @@ export default function StackFormModal({
       ? stack?.status
       : "APPROVED") as TemplateStatus
   );
+  const [localError, setLocalError] = useState<string | null>(null);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -71,6 +83,21 @@ export default function StackFormModal({
     const parsedPort =
       trimmedPort.length > 0 ? Number.parseInt(trimmedPort, 10) : null;
 
+    if (parsedPort !== null && Number.isFinite(parsedPort)) {
+      if (FORBIDDEN_INTERNAL_PORTS.has(parsedPort)) {
+        setLocalError(ADMIN_COPY.stacks.modal.forbiddenPortError);
+        return;
+      }
+      const lockedPort = LAYER_LOCKED_PORTS[layer];
+      if (lockedPort !== undefined && parsedPort !== lockedPort) {
+        setLocalError(
+          `${ADMIN_COPY.stacks.modal.layerPortMismatchError} (${layer}: :${lockedPort}).`
+        );
+        return;
+      }
+    }
+
+    setLocalError(null);
     const payload: CreateTechStackRequest = {
       name: name.trim(),
       layer,
@@ -83,6 +110,8 @@ export default function StackFormModal({
 
     await onSubmit(payload, stack?.id);
   };
+
+  const displayError = localError || errorMessage;
 
   return (
     <div
@@ -238,12 +267,12 @@ export default function StackFormModal({
             </div>
           </div>
 
-          {errorMessage ? (
+          {displayError ? (
             <div
               role="alert"
               className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/60 dark:text-red-300"
             >
-              {errorMessage}
+              {displayError}
             </div>
           ) : null}
 

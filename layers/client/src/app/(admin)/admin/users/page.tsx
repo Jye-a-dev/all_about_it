@@ -1,14 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, RefreshCw, Search, Users } from "lucide-react";
+import { AlertTriangle, RefreshCw, Search, Shield, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ROLES, type Role } from "@/config/rbac.config";
 import { ADMIN_COPY } from "@/constants/copy";
 import { useDebounce } from "@/hooks/useDebounce";
 import { fetchAdminUsers, updateAdminUserRole } from "@/lib/admin-api";
-import type { PaginatedAdminUsersResult } from "@/types/admin";
+import type { AdminUserRecord, PaginatedAdminUsersResult } from "@/types/admin";
 
 export default function AdminUsersPage() {
   const [data, setData] = useState<PaginatedAdminUsersResult | null>(null);
@@ -21,6 +21,10 @@ export default function AdminUsersPage() {
   const [page, setPage] = useState(1);
 
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [pendingRoleChange, setPendingRoleChange] = useState<{
+    user: AdminUserRecord;
+    nextRole: Role;
+  } | null>(null);
   const [actionFeedback, setActionFeedback] = useState<{
     type: "success" | "error";
     message: string;
@@ -77,16 +81,18 @@ export default function AdminUsersPage() {
     };
   }, [page, roleFilter, debouncedSearch]);
 
-  const handleRoleChange = async (userId: string, nextRole: Role) => {
-    setUpdatingId(userId);
+  const handleConfirmRoleChange = async () => {
+    if (!pendingRoleChange) return;
+    const { user: targetUser, nextRole } = pendingRoleChange;
+    setUpdatingId(targetUser.id);
     setActionFeedback(null);
     try {
-      const updated = await updateAdminUserRole(userId, nextRole);
+      const updated = await updateAdminUserRole(targetUser.id, nextRole);
       setData((prev) =>
         prev
           ? {
               ...prev,
-              items: prev.items.map((u) => (u.id === userId ? updated : u)),
+              items: prev.items.map((u) => (u.id === targetUser.id ? updated : u)),
             }
           : prev
       );
@@ -104,6 +110,7 @@ export default function AdminUsersPage() {
       });
     } finally {
       setUpdatingId(null);
+      setPendingRoleChange(null);
     }
   };
 
@@ -309,9 +316,13 @@ export default function AdminUsersPage() {
                         aria-label={`${ADMIN_COPY.users.tableHeaders.updateRole} ${user.username}`}
                         value={user.role}
                         disabled={updatingId === user.id}
-                        onChange={(e) =>
-                          void handleRoleChange(user.id, e.target.value as Role)
-                        }
+                        onChange={(e) => {
+                          const nextRole = e.target.value as Role;
+                          if (nextRole !== user.role) {
+                            setActionFeedback(null);
+                            setPendingRoleChange({ user, nextRole });
+                          }
+                        }}
                         className="h-9 rounded-lg border border-zinc-300 bg-white px-2.5 font-mono text-xs text-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:outline-none disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
                       >
                         {ROLES.map((r) => (
@@ -360,6 +371,75 @@ export default function AdminUsersPage() {
           ) : null}
         </div>
       )}
+
+      {pendingRoleChange ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/50 p-4 backdrop-blur-[1px]"
+          role="dialog"
+          aria-modal="true"
+          aria-label={ADMIN_COPY.users.confirmModal.title}
+        >
+          <div className="workbench-panel-in w-full max-w-md rounded-2xl border border-zinc-200 bg-white p-6 shadow-xl dark:border-zinc-800 dark:bg-zinc-950">
+            <div className="flex items-center justify-between gap-4">
+              <div className="flex items-center gap-2 text-zinc-900 dark:text-zinc-100">
+                <Shield className="h-4 w-4" />
+                <h3 className="text-base font-semibold">
+                  {ADMIN_COPY.users.confirmModal.title}
+                </h3>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setPendingRoleChange(null)}
+                aria-label={ADMIN_COPY.users.confirmModal.closeAriaLabel}
+                className="min-h-[44px] min-w-[44px] p-0"
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+
+            <p className="mt-3 text-sm text-zinc-600 dark:text-zinc-400">
+              {ADMIN_COPY.users.confirmModal.descriptionPrefix}{" "}
+              <strong className="text-zinc-900 dark:text-zinc-100">
+                {pendingRoleChange.user.username}
+              </strong>{" "}
+              {ADMIN_COPY.users.confirmModal.descriptionMid}{" "}
+              <span className="font-mono font-semibold text-zinc-900 dark:text-zinc-100">
+                {pendingRoleChange.user.role}
+              </span>{" "}
+              {ADMIN_COPY.users.confirmModal.descriptionSuffix}{" "}
+              <span className="font-mono font-semibold text-zinc-900 dark:text-zinc-100">
+                {pendingRoleChange.nextRole}
+              </span>
+              ?
+            </p>
+
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setPendingRoleChange(null)}
+                disabled={updatingId !== null}
+                className="min-h-[44px]"
+              >
+                {ADMIN_COPY.users.confirmModal.cancelLabel}
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                onClick={() => void handleConfirmRoleChange()}
+                disabled={updatingId !== null}
+                className="min-h-[44px]"
+              >
+                {updatingId !== null
+                  ? ADMIN_COPY.users.confirmModal.submittingLabel
+                  : ADMIN_COPY.users.confirmModal.confirmLabel}
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

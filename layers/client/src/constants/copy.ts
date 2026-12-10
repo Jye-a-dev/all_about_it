@@ -503,6 +503,10 @@ export const ADMIN_COPY = {
       submitCreate: "Tạo TechStack",
       submitEdit: "Lưu cập nhật",
       submitting: "Đang lưu...",
+      forbiddenPortError:
+        "Không được sử dụng cổng nội bộ PostgreSQL (5432) hoặc Redis (6379).",
+      layerPortMismatchError:
+        "Cổng mặc định không khớp với cổng khóa cứng của tầng này",
       saveErrorFallback: "Không thể lưu TechStack. Kiểm tra lại dữ liệu nhập.",
     },
   },
@@ -565,6 +569,16 @@ export const ADMIN_COPY = {
     updatingLabel: "Đang cập nhật...",
     roleUpdateSuccess: "Đã cập nhật vai trò thành công.",
     roleUpdateErrorFallback: "Không thể cập nhật vai trò người dùng.",
+    confirmModal: {
+      title: "Xác nhận thay đổi vai trò",
+      closeAriaLabel: "Đóng hộp thoại xác nhận đổi vai trò",
+      descriptionPrefix: "Bạn có chắc chắn muốn đổi vai trò của tài khoản",
+      descriptionMid: "từ",
+      descriptionSuffix: "sang",
+      cancelLabel: "Hủy",
+      confirmLabel: "Xác nhận đổi vai trò",
+      submittingLabel: "Đang cập nhật...",
+    },
   },
 } as const;
 
