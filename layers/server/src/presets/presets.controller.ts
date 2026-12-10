@@ -56,7 +56,7 @@ export class PresetsController {
     return this.presetsService.findOneForUser(id, user);
   }
 
-  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @Post()
   @ApiOperation({ summary: 'Create a new architecture preset for the authenticated user' })
   @ApiResponse({ status: 201, description: 'Preset created' })
@@ -70,7 +70,7 @@ export class PresetsController {
     return this.presetsService.create(user, dto);
   }
 
-  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @Put(':id')
   @ApiOperation({ summary: 'Update an existing architecture preset (owner only)' })
   @ApiParam({ name: 'id', description: 'Preset UUID' })
@@ -88,7 +88,7 @@ export class PresetsController {
     return this.presetsService.update(id, user, dto);
   }
 
-  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @Delete(':id')
   @ApiOperation({ summary: 'Delete an architecture preset (owner only)' })
   @ApiParam({ name: 'id', description: 'Preset UUID' })

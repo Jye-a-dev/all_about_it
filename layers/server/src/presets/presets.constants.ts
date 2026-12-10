@@ -23,11 +23,5 @@ export const RESERVED_LAYER_ENV_VARS: Readonly<Record<string, { varName: string;
   blockchain: { varName: 'BLOCKCHAIN_PORT', port: 9000 },
 };
 
-export const DANGEROUS_ENV_KEYS: ReadonlySet<string> = new Set([
-  'NODE_OPTIONS',
-  'LD_PRELOAD',
-  'LD_LIBRARY_PATH',
-  'PATH',
-  'BASH_ENV',
-  'ENV',
-]);
+// Single source of truth lives in the shared security validator.
+export { DANGEROUS_ENV_KEYS } from '../common/security/env-injection.validator.js';

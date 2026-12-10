@@ -276,19 +276,19 @@ describe('T-013 Observability (Logging, Healthcheck & Rate Limiting)', () => {
           'THROTTLER:LIMITdefault',
           getMethod(CmsController.prototype, 'triggerSync'),
         ),
-      ).toBe(10);
+      ).toBe(5);
       expect(
         reflector.get<number>(
           'THROTTLER:LIMITdefault',
           getMethod(SyncTriggerController.prototype, 'triggerSync'),
         ),
-      ).toBe(10);
+      ).toBe(5);
       expect(
         reflector.get<number>(
           'THROTTLER:LIMITdefault',
           getMethod(PresetsController.prototype, 'create'),
         ),
-      ).toBe(30);
+      ).toBe(20);
       expect(
         reflector.get<number>(
           'THROTTLER:LIMITdefault',

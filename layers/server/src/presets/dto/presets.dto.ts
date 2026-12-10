@@ -9,6 +9,7 @@ import {
   Length,
   MaxLength,
 } from 'class-validator';
+import { NoEnvOrCommandInjection } from '../../common/security/env-injection.validator.js';
 import { VALID_PRESET_SCALES } from '../presets.constants.js';
 
 function trimString({ value }: { value: unknown }): unknown {
@@ -49,6 +50,7 @@ export class CreatePresetDto {
   @IsString()
   @IsNotEmpty()
   @Length(2, 120)
+  @NoEnvOrCommandInjection('text')
   title!: string;
 
   @ApiPropertyOptional({
@@ -59,6 +61,7 @@ export class CreatePresetDto {
   @Transform(trimString)
   @IsString()
   @MaxLength(100)
+  @NoEnvOrCommandInjection('text')
   field?: string;
 
   @ApiPropertyOptional({
@@ -69,6 +72,7 @@ export class CreatePresetDto {
   @Transform(trimString)
   @IsString()
   @MaxLength(100)
+  @NoEnvOrCommandInjection('text')
   domain?: string;
 
   @ApiProperty({
@@ -86,6 +90,7 @@ export class CreatePresetDto {
     example: { client: 'client-nextjs', server: 'server-nestjs' },
   })
   @IsObject()
+  @NoEnvOrCommandInjection('layers')
   selectedLayersJson!: Record<string, string | string[]>;
 
   @ApiPropertyOptional({
@@ -94,6 +99,8 @@ export class CreatePresetDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(65_536)
+  @NoEnvOrCommandInjection('env')
   generatedEnv?: string;
 }
 

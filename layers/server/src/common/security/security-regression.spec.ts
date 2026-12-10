@@ -24,12 +24,21 @@ describe('Server Security Regression Audit', () => {
   it('enforces strict @Throttle limits on sensitive auth and calculator endpoints', () => {
     const reflector = new Reflector();
 
-    const authStrictHandlers = ['login', 'refresh', 'githubDeviceStart'] as const;
-    for (const handlerName of authStrictHandlers) {
+    // T-017 policy: brute-force/OTP endpoints 5-10/min, OAuth redirects & refresh 20/min.
+    const authLimits: Record<string, number> = {
+      login: 5,
+      requestEmailCode: 5,
+      verifyEmailCode: 10,
+      githubDeviceStart: 10,
+      githubRedirect: 20,
+      googleRedirect: 20,
+      refresh: 20,
+    };
+    for (const [handlerName, limit] of Object.entries(authLimits)) {
       const handler = Object.getOwnPropertyDescriptor(AuthController.prototype, handlerName)
         ?.value as (...args: unknown[]) => unknown;
       expect(handler).toBeDefined();
-      expect(reflector.get<number>('THROTTLER:LIMITdefault', handler)).toBe(10);
+      expect(reflector.get<number>('THROTTLER:LIMITdefault', handler)).toBe(limit);
       expect(reflector.get<number>('THROTTLER:TTLdefault', handler)).toBe(60000);
     }
 
@@ -54,8 +63,12 @@ describe('Server Security Regression Audit', () => {
       /\bCheckpointGate\b/,
       /\bcheckpoint_results\b/,
       /\bInviteCode\b/,
-      /\bClassroom\b/,
+      /\bMentor\b/i,
+      /\bCollab\b/i,
+      /\bLecturer\b/i,
+      /\bClassroom\b/i,
       /\bnew Function\s*\(/,
+      /origin\s*:\s*['"]\*['"]/,
     ];
 
     for (const filePath of files) {

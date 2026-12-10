@@ -47,6 +47,19 @@ function isValidUrlWithProtocols(value: string, protocols: readonly string[]): b
   }
 }
 
+function isExplicitHttpOrigin(raw: string): boolean {
+  const value = raw.trim().replace(/\/+$/, '');
+  if (value.length === 0 || value.includes('*')) {
+    return false;
+  }
+  try {
+    const parsed = new URL(value);
+    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.origin === value;
+  } catch {
+    return false;
+  }
+}
+
 const portSchema = (defaultPort: number) =>
   z.coerce
     .number()
@@ -87,6 +100,10 @@ export const envSchema = z
       .default('https://localhost,http://localhost:5000')
       .refine((value) => !value.split(',').some((origin) => origin.trim() === '*'), {
         message: 'CORS_ALLOWED_ORIGINS must not contain wildcard "*" when credentials are enabled',
+      })
+      .refine((value) => value.split(',').every((origin) => isExplicitHttpOrigin(origin)), {
+        message:
+          'CORS_ALLOWED_ORIGINS must be a comma-separated list of explicit http(s) origins (scheme://host[:port], no wildcard or path)',
       }),
     CORS_ORIGIN: z.string().trim().optional(),
     LOG_LEVEL: z
@@ -243,6 +260,14 @@ export const envSchema = z
 
     if (data.NODE_ENV !== 'production') {
       return;
+    }
+
+    if (data.CORS_ORIGIN !== undefined && data.CORS_ORIGIN.split(',').some((o) => o.trim() === '*')) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['CORS_ORIGIN'],
+        message: 'CORS_ORIGIN must not contain wildcard "*" in production',
+      });
     }
 
     if (data.DEV_ADMIN_EMAIL.trim().length > 0) {
