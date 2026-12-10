@@ -5,6 +5,7 @@ import { RedisService } from './redis.service.js';
 
 const mockRedisInstance = {
   status: 'ready' as string,
+  connect: vi.fn().mockResolvedValue(undefined),
   get: vi.fn(),
   set: vi.fn(),
   del: vi.fn(),

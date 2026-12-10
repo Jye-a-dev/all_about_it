@@ -24,6 +24,7 @@ describe('AuthService', () => {
     mockUser = {
       id: '11111111-1111-4111-8111-111111111111',
       githubId: 'dev:tester',
+      googleId: null,
       username: 'tester',
       email: 'tester@dev.local',
       avatarUrl: null,
@@ -266,5 +267,126 @@ describe('AuthService', () => {
         }),
       ).rejects.toThrow(UnauthorizedException);
     }
+  });
+
+  it('sanitizes OAuth redirect paths to prevent Open Redirects', () => {
+    expect(authService.sanitizeRedirectPath('/presets')).toBe('/presets');
+    expect(authService.sanitizeRedirectPath('https://evil.com')).toBe('/');
+    expect(authService.sanitizeRedirectPath('//evil.com')).toBe('/');
+    expect(authService.sanitizeRedirectPath('/\\evil.com')).toBe('/');
+    expect(authService.sanitizeRedirectPath(undefined)).toBe('/');
+  });
+
+  it('creates Google OAuth authorize URL and handles Google callback with MEMBER role', async () => {
+    const googleUser: User = {
+      ...mockUser,
+      id: '33333333-3333-4333-8333-333333333333',
+      githubId: null,
+      googleId: 'google-sub-123',
+      username: 'google_user',
+      email: 'google_user@example.com',
+      role: Role.MEMBER,
+      githubAccessTokenEncrypted: null,
+    };
+
+    const prismaService = {
+      user: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        findFirst: vi.fn().mockResolvedValue(null),
+        create: vi.fn().mockResolvedValue(googleUser),
+      },
+    } as unknown as PrismaService;
+
+    const googleConfig = {
+      get: vi.fn((key: keyof EnvConfig) => {
+        if (key === 'JWT_SECRET') return jwtSecret;
+        if (key === 'JWT_EXPIRES_IN') return '7d';
+        if (key === 'APP_URL') return 'http://localhost:3000';
+        if (key === 'API_PREFIX') return 'api';
+        if (key === 'CLIENT_PORTAL_URL') return 'http://localhost:5000';
+        if (key === 'GOOGLE_CLIENT_ID') return 'google-cid';
+        if (key === 'GOOGLE_CLIENT_SECRET') return 'google-csecret';
+        return '';
+      }),
+    } as unknown as ConfigService<EnvConfig, true>;
+
+    const googleAuthService = new AuthService(
+      prismaService,
+      (authService as unknown as { redisService: RedisService }).redisService,
+      jwtService,
+      googleConfig,
+      {} as TokenCryptoService,
+    );
+
+    const authorizeUrl = await googleAuthService.createGoogleAuthorizeUrl('/presets');
+    const parsedUrl = new URL(authorizeUrl);
+    expect(parsedUrl.origin).toBe('https://accounts.google.com');
+    expect(parsedUrl.searchParams.get('client_id')).toBe('google-cid');
+    const state = parsedUrl.searchParams.get('state')!;
+    expect(state).toBeTruthy();
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ access_token: 'google-at-1' }), { status: 200 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            sub: 'google-sub-123',
+            email: 'Google_User@Example.com',
+            email_verified: true,
+            name: 'Google User',
+          }),
+          { status: 200 },
+        ),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const callbackResult = await googleAuthService.handleGoogleCallback('auth-code-1', state);
+    expect(callbackResult.redirect).toBe('/presets');
+    expect(callbackResult.tokens.user.role).toBe(Role.MEMBER);
+    expect(callbackResult.tokens.accessToken).toBeTruthy();
+
+    vi.unstubAllGlobals();
+  });
+
+  it('creates MEMBER user on loginWithVerifiedEmail for new email', async () => {
+    const emailUser: User = {
+      ...mockUser,
+      id: '44444444-4444-4444-8444-444444444444',
+      githubId: null,
+      googleId: null,
+      username: 'new_email_user',
+      email: 'new_email_user@example.com',
+      role: Role.MEMBER,
+      githubAccessTokenEncrypted: null,
+    };
+
+    const createSpy = vi.fn().mockResolvedValue(emailUser);
+    const prismaService = {
+      user: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        findFirst: vi.fn().mockResolvedValue(null),
+        create: createSpy,
+      },
+    } as unknown as PrismaService;
+
+    const emailAuthService = new AuthService(
+      prismaService,
+      {} as RedisService,
+      jwtService,
+      (authService as unknown as { configService: ConfigService<EnvConfig, true> }).configService,
+      {} as TokenCryptoService,
+    );
+
+    const result = await emailAuthService.loginWithVerifiedEmail('New_Email_User@Example.COM');
+    expect(result.user.role).toBe(Role.MEMBER);
+    expect(createSpy).toHaveBeenCalledTimes(1);
+    const createArg = createSpy.mock.calls[0]?.[0] as {
+      data: { email: string; role: Role };
+    };
+    expect(createArg.data.email).toBe('new_email_user@example.com');
+    expect(createArg.data.role).toBe(Role.MEMBER);
   });
 });

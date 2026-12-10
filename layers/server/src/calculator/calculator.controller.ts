@@ -1,5 +1,6 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { Public } from '../auth/decorators/public.decorator.js';
 import type { ValidatedCombination } from '../cms/cms.types.js';
 import { CalculatorService } from './calculator.service.js';
@@ -37,6 +38,7 @@ export class CalculatorController {
   }
 
   @Public()
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
   @Post('calculator/estimate')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({

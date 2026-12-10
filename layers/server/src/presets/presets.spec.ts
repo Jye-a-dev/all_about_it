@@ -256,4 +256,50 @@ describe('PresetsController & PresetsService', () => {
       }),
     ).rejects.toThrow(BadRequestException);
   });
+
+  it('rejects dangerous execution env keys and command injection in generatedEnv with 400 BadRequestException', async () => {
+    const owner = makeUser();
+    const existingPreset = makePreset({ ownerId: owner.id });
+    const prisma = {
+      techStack: {
+        findMany: vi.fn().mockResolvedValue([{ slug: 'server-nestjs', isActive: true }]),
+      },
+      preset: {
+        create: vi.fn(),
+        findUnique: vi.fn().mockResolvedValue(existingPreset),
+        update: vi.fn(),
+      },
+    } as unknown as PrismaService;
+
+    const service = new PresetsService(prisma);
+
+    const maliciousEnvs = [
+      'NODE_OPTIONS=--require /tmp/pwn.js\n',
+      'export LD_PRELOAD=/tmp/pwn.so\n',
+      'LD_LIBRARY_PATH=/tmp/evil\n',
+      'PATH=/tmp/evil:$PATH\n',
+      'BASH_ENV=/tmp/pwn.sh\n',
+      'ENV=/tmp/pwn.sh\n',
+      'APP_NAME=$(whoami)\n',
+      'APP_NAME=`id`\n',
+      'APP_NAME=safe\0evil\n',
+    ];
+
+    for (const generatedEnv of maliciousEnvs) {
+      await expect(
+        service.create(owner, {
+          title: 'Malicious Env Preset',
+          scale: 'Solo',
+          selectedLayersJson: { server: 'server-nestjs' },
+          generatedEnv,
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        service.update(existingPreset.id, owner, {
+          generatedEnv,
+        }),
+      ).rejects.toThrow(BadRequestException);
+    }
+  });
 });

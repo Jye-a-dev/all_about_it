@@ -43,6 +43,14 @@
           "JWT_EXPIRES_IN",
           "GITHUB_CLIENT_ID",
           "GITHUB_CLIENT_SECRET",
+          "GOOGLE_CLIENT_ID",
+          "GOOGLE_CLIENT_SECRET",
+          "SMTP_HOST",
+          "SMTP_PORT",
+          "SMTP_USER",
+          "SMTP_PASS",
+          "SMTP_FROM",
+          "CLIENT_PORTAL_URL",
           "TOKEN_ENCRYPTION_KEY",
           "DEV_BASIC_PASSWORD"
         ],
@@ -75,6 +83,14 @@
           "JWT_EXPIRES_IN",
           "GITHUB_CLIENT_ID",
           "GITHUB_CLIENT_SECRET",
+          "GOOGLE_CLIENT_ID",
+          "GOOGLE_CLIENT_SECRET",
+          "SMTP_HOST",
+          "SMTP_PORT",
+          "SMTP_USER",
+          "SMTP_PASS",
+          "SMTP_FROM",
+          "CLIENT_PORTAL_URL",
           "TOKEN_ENCRYPTION_KEY",
           "DEV_BASIC_PASSWORD"
         ],
@@ -84,6 +100,14 @@
         ],
         "T-008_ai_copilot": ["AI_SERVICE_URL", "AI_DAILY_QUOTA_MEMBER"]
       }
+    },
+    "client": {
+      "required": [
+        "CL_USER_PORT",
+        "NEXT_PUBLIC_API_BASE_URL",
+        "SERVER_INTERNAL_URL"
+      ],
+      "optional_until_feature": {}
     }
   }
 }

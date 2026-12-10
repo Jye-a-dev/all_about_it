@@ -5,6 +5,7 @@ import { TokenCryptoService } from '../common/crypto/token-crypto.service.js';
 import type { EnvConfig } from '../config/env.validation.js';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
+import { EmailOtpService } from './email-otp.service.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import { RolesGuard } from './guards/roles.guard.js';
 
@@ -26,7 +27,7 @@ import { RolesGuard } from './guards/roles.guard.js';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, TokenCryptoService, JwtAuthGuard, RolesGuard],
-  exports: [AuthService, TokenCryptoService, JwtModule, JwtAuthGuard, RolesGuard],
+  providers: [AuthService, EmailOtpService, TokenCryptoService, JwtAuthGuard, RolesGuard],
+  exports: [AuthService, EmailOtpService, TokenCryptoService, JwtModule, JwtAuthGuard, RolesGuard],
 })
 export class AuthModule {}

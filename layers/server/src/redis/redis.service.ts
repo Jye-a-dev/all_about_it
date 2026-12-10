@@ -16,6 +16,30 @@ interface MemoryCacheEntry {
   expiresAt: number | null;
 }
 
+export function extractRedisErrorReason(error: unknown): string {
+  if (error && typeof error === 'object') {
+    const errObj = error as {
+      code?: unknown;
+      message?: unknown;
+      name?: unknown;
+      errors?: Array<{ code?: unknown }>;
+    };
+    if (typeof errObj.code === 'string' && errObj.code.length > 0) {
+      return errObj.code;
+    }
+    if (Array.isArray(errObj.errors) && typeof errObj.errors[0]?.code === 'string') {
+      return errObj.errors[0].code;
+    }
+    if (typeof errObj.message === 'string' && errObj.message.length > 0) {
+      return errObj.message;
+    }
+    if (typeof errObj.name === 'string' && errObj.name.length > 0) {
+      return errObj.name;
+    }
+  }
+  return 'ECONNREFUSED';
+}
+
 @Injectable()
 export class RedisService implements OnModuleDestroy {
   private readonly logger = new Logger(RedisService.name);
@@ -42,18 +66,21 @@ export class RedisService implements OnModuleDestroy {
     this.isProduction = nodeEnv === 'production';
 
     this.client = new Redis(redisUrl, {
+      family: 4,
+      lazyConnect: true,
       maxRetriesPerRequest: null,
       enableReadyCheck: true,
-      retryStrategy: (times: number) => Math.min(times * 1000, 15000),
+      retryStrategy: (times: number) =>
+        this.isProduction ? Math.min(times * 1000, 15000) : Math.min(times * 5000, 30000),
       ...(parsed.protocol === 'rediss:' ? { tls: { rejectUnauthorized: true } } : {}),
     });
 
-    this.client.on('error', (error: Error) => {
+    this.client.on('error', (error: unknown) => {
       if (this.hasLoggedDisconnect) {
         return;
       }
       this.hasLoggedDisconnect = true;
-      const reason = error.message || error.name || 'connection error';
+      const reason = extractRedisErrorReason(error);
       this.logger.warn(
         `Redis unavailable (${reason}).${this.isProduction ? '' : ' Using in-memory dev fallback until ready.'}`,
       );
@@ -64,6 +91,10 @@ export class RedisService implements OnModuleDestroy {
         this.logger.log('Redis connection established');
       }
       this.hasLoggedDisconnect = false;
+    });
+
+    void this.client.connect().catch(() => {
+      // Initial connection errors are handled by the 'error' listener without uncaught stack traces.
     });
   }
 

@@ -1,0 +1,144 @@
+import type { Role } from "@/config/rbac.config";
+
+export type TemplateStatus = "APPROVED" | "PENDING_REVIEW" | "ARCHIVED";
+
+export type SyncSource = "GOOGLE_SHEETS" | "GOOGLE_DRIVE" | "GITHUB_TELEMETRY";
+
+export type SyncStatus = "SUCCESS" | "FAILED" | "ROLLED_BACK";
+
+export type SyncSourceScope = "all" | "sheets" | "drive";
+
+export interface CmsValidationErrorDetail {
+  sheetTab: string;
+  rowNumber: number;
+  field: string;
+  message: string;
+}
+
+export interface DriveSyncStats {
+  filesScanned: number;
+  filesUpdated: number;
+  filesSkippedUnchanged: number;
+  filesDeleted: number;
+  chunksUpserted: number;
+  embeddingsGenerated: number;
+  durationMs: number;
+}
+
+export interface TriggerSyncRequest {
+  source?: SyncSourceScope;
+  dryRun?: boolean;
+  async?: boolean;
+  frameworkSheetId?: string;
+  knowledgeFolderId?: string;
+  progLangFolderId?: string;
+}
+
+export interface SyncExecutionResponse {
+  versionHash: string;
+  snapshotId: string | null;
+  recordsProcessed: number;
+  durationMs: number;
+  dryRun: boolean;
+  driveStats?: DriveSyncStats;
+}
+
+export interface AsyncSyncAcceptedResponse {
+  queued: boolean;
+  jobId: string;
+  queue: string;
+}
+
+export interface AdminLastSyncSummary {
+  id: string;
+  source: string;
+  status: string;
+  recordsProcessed: number;
+  durationMs: number | null;
+  createdAt: string;
+}
+
+export interface AdminDashboardStats {
+  totalUsers: number;
+  usersByRole: Record<Role, number>;
+  activeTechStacks: number;
+  totalSkillNodes: number;
+  totalPresets: number;
+  totalKnowledgeChunks: number;
+  activeRegistryVersionHash: string | null;
+  lastSync: AdminLastSyncSummary | null;
+}
+
+export interface SyncLogRecord {
+  id: string;
+  source: SyncSource;
+  status: SyncStatus;
+  recordsProcessed: number;
+  durationMs: number | null;
+  errorMessage?: string | null;
+  errorDetailsJson?: CmsValidationErrorDetail[] | Record<string, unknown> | null;
+  createdAt: string;
+  triggeredBy?: {
+    id: string;
+    username: string;
+    avatarUrl: string | null;
+  } | null;
+  snapshot?: {
+    id: string;
+    versionHash: string;
+    isActive: boolean;
+  } | null;
+}
+
+export interface PaginatedSyncLogsResult {
+  items: SyncLogRecord[];
+  meta: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  };
+}
+
+export interface AdminUserRecord {
+  id: string;
+  githubId: string | null;
+  username: string;
+  email: string | null;
+  avatarUrl: string | null;
+  role: Role;
+  createdAt: string;
+  updatedAt: string;
+  _count?: {
+    presets: number;
+    skillProgress: number;
+    aiLogs: number;
+  };
+}
+
+export interface PaginatedAdminUsersResult {
+  items: AdminUserRecord[];
+  meta: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  };
+}
+
+export interface CreateTechStackRequest {
+  slug?: string;
+  layer: string;
+  name: string;
+  language?: string;
+  repoUrl?: string;
+  defaultPort?: number | null;
+  byColor?: string;
+  archType?: string;
+  scaleTags?: string[];
+  ratingScore?: number;
+  status?: TemplateStatus;
+  isActive?: boolean;
+}
+
+export type UpdateTechStackRequest = Partial<CreateTechStackRequest>;

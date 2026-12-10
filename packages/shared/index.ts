@@ -18,3 +18,5 @@ export function containsPlaceholder(value: string): boolean {
   const normalized = value.trim().toLowerCase();
   return PLACEHOLDER_PATTERNS.some((pattern) => normalized.includes(pattern.toLowerCase()));
 }
+
+export * from './observability.js';

@@ -10,27 +10,71 @@
 {$SITE_ADDRESS} {
 	encode zstd gzip
 
+	log {
+		output stdout
+		format json
+	}
+
+	# Correlation ID: generate UUID v4 when X-Request-Id is absent and propagate across layers
+	@no_request_id not header X-Request-Id *
+	request_header @no_request_id X-Request-Id {http.request.uuid}
+
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
 		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Request-Id {http.request.header.X-Request-Id}
 		-Server
 	}
 
+	handle /edge/health {
+		header Content-Type application/json
+		respond `{"status":"ok","layer":"edge","service":"allaboutit-caddy"}` 200
+	}
+
+	handle /portal/health {
+		rewrite * /api/health
+		reverse_proxy cl_user:{$CL_USER_PORT} {
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Request-Id {http.request.header.X-Request-Id}
+			header_down X-Request-Id {http.request.header.X-Request-Id}
+		}
+	}
+
+	# Edge payload guard + streaming proxy; distributed Redis rate limiting (429 + Retry-After) enforced at Layer 3
 	handle /api/* {
+		request_body {
+			max_size 2MB
+		}
 		reverse_proxy server:{$SERVER_PORT} {
 			flush_interval -1
 			header_up X-Real-IP {remote_host}
 			header_up X-Forwarded-Proto {scheme}
+			header_up X-Request-Id {http.request.header.X-Request-Id}
+			header_down X-Request-Id {http.request.header.X-Request-Id}
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 30s
+			}
 		}
 	}
 
 	handle /ai/* {
+		request_body {
+			max_size 2MB
+		}
 		reverse_proxy ai:{$AI_PORT} {
 			flush_interval -1
 			header_up X-Real-IP {remote_host}
 			header_up X-Forwarded-Proto {scheme}
+			header_up X-Request-Id {http.request.header.X-Request-Id}
+			header_down X-Request-Id {http.request.header.X-Request-Id}
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 120s
+			}
 		}
 	}
 
@@ -38,6 +82,8 @@
 		reverse_proxy cl_admin:{$CL_ADMIN_PORT} {
 			header_up X-Real-IP {remote_host}
 			header_up X-Forwarded-Proto {scheme}
+			header_up X-Request-Id {http.request.header.X-Request-Id}
+			header_down X-Request-Id {http.request.header.X-Request-Id}
 		}
 	}
 
@@ -45,6 +91,8 @@
 		reverse_proxy cl_user:{$CL_USER_PORT} {
 			header_up X-Real-IP {remote_host}
 			header_up X-Forwarded-Proto {scheme}
+			header_up X-Request-Id {http.request.header.X-Request-Id}
+			header_down X-Request-Id {http.request.header.X-Request-Id}
 		}
 	}
 
