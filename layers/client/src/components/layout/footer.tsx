@@ -12,9 +12,6 @@ export function Footer() {
           <span className="text-zinc-500 dark:text-zinc-400">
             {APP_COPY.footer.tagline}
           </span>
-          <span className="hidden font-mono text-[11px] text-zinc-400 lg:inline dark:text-zinc-500">
-            &bull; {APP_COPY.footer.topologyNote}
-          </span>
         </div>
 
         <nav

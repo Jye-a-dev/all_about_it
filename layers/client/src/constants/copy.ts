@@ -1,5 +1,5 @@
 /**
- * Centralized Universal Copy Module for AllAboutIT Client (:5000).
+ * Centralized Universal Copy Module for AllAboutIT Client.
  * Positioned as a comprehensive introductory and practical IT/CS handbook
  * for beginners — clear, approachable, and free of internal jargon.
  */
@@ -10,7 +10,7 @@ export const APP_COPY = {
   metadata: {
     title: "AllAboutIT | Cẩm nang Nhập môn & Thực hành IT/CNTT Toàn diện",
     description:
-      "Cẩm nang học IT và Công nghệ Thông tin từ nền tảng đến thực hành kiến trúc hệ thống 7 tầng dành cho người mới bắt đầu.",
+      "Cẩm nang học IT và Công nghệ Thông tin từ nền tảng đến thực hành xây dựng dự án dành cho người mới bắt đầu.",
   },
   nav: {
     mainAriaLabel: "Điều hướng chính",
@@ -27,11 +27,10 @@ export const APP_COPY = {
   },
   footer: {
     tagline: "Cẩm nang Nhập môn & Thực hành IT/CNTT cho người mới",
-    topologyNote: "Gateway :80/443 · Web :5000 · API :3000",
     links: {
-      architecture: "Kiến trúc",
-      skillTree: "Skill Tree",
-      calculator: "Calculator",
+      architecture: "Trang chủ",
+      skillTree: "Lộ trình học",
+      calculator: "Gợi ý công nghệ",
     },
   },
   minimalShell: {
@@ -42,48 +41,158 @@ export const APP_COPY = {
 export const HERO_COPY = {
   badge: "v_0.0.1 • Cẩm nang Nhập môn & Thực hành IT Toàn diện",
   headline:
-    "Từ nền tảng Công nghệ Thông tin đến tư duy thiết kế hệ thống hoàn chỉnh",
+    "Hiểu đúng bản chất Công nghệ Thông tin trước khi viết dòng code đầu tiên",
   subtitle:
-    "AllAboutIT đồng hành cùng người mới bắt đầu học IT: khám phá bản đồ kiến thức từ gốc rễ, hiểu cách các tầng phần mềm phối hợp với nhau và tự tay ước lượng kiến trúc phù hợp cho dự án đầu tiên.",
-  primaryCta: "Mở Architecture Calculator",
-  secondaryCta: "Khám phá Skill Tree",
+    "AllAboutIT đồng hành cùng người mới bắt đầu: nắm vững kiến thức nền tảng bằng ngôn ngữ đời thường, hiểu tư duy từng ngôn ngữ lập trình và chọn công nghệ vừa tầm cho dự án đầu tay.",
+  primaryCta: "Chọn công nghệ cho dự án",
+  secondaryCta: "Xem Lộ trình học",
 } as const;
 
-export const ARCHITECTURE_MAP_COPY = {
-  heading: "Sơ đồ Kiến trúc 7 Tầng Tương tác",
+export const GOAL_NAVIGATOR_COPY = {
+  heading: "Bạn đang ở giai đoạn nào?",
   subtitle:
-    "Chọn từng tầng để hiểu vai trò cốt lõi, cổng kết nối chuẩn, phân vùng mạng và cách một ứng dụng IT hiện đại vận hành từ trình duyệt đến cơ sở dữ liệu.",
-  selectorAriaLabel: "Chọn tầng trong kiến trúc 7 tầng",
-  coreTechLabel: "Công nghệ lõi",
-  networkZoneLabel: "Phân vùng mạng",
-  dataFlowLabel: "Vai trò & Cách phối hợp dữ liệu",
-  telemetryHeading: "Trạng thái vận hành thực tế (/api/health & /api/v1/registry)",
-  refreshLabel: "Làm mới",
-  retryLabel: "Thử lại",
-  loadingAriaLabel: "Đang tải trạng thái hệ thống",
-  defaultError: "Không thể tải trạng thái hệ thống từ Core API.",
-  healthLabel: "API & Health",
-  dbRedisLabel: "PostgreSQL / Redis",
-  registryStacksLabel: "Active Registry Stacks",
-  emptyRegistry: "Chưa đồng bộ (0)",
+    "Chọn mục tiêu gần nhất với bạn hiện tại để xem hướng học và cách chuẩn bị phù hợp, không cần ôm đồm kiến thức thừa.",
+  selectorAriaLabel: "Chọn giai đoạn học tập hoặc làm dự án của bạn",
+  audienceLabel: "Phù hợp với",
+  guidanceLabel: "Hướng đi gợi ý",
+  focusLabel: "Việc nên ưu tiên trước",
+  goals: [
+    {
+      id: "zero",
+      title: "Mới tìm hiểu từ con số 0",
+      audience: "Dành cho người chưa biết bắt đầu học IT từ đâu",
+      guidance:
+        "Hãy bắt đầu bằng việc nắm các khái niệm nền tảng về cách website, ứng dụng và dữ liệu hoạt động trước khi vội chọn ngôn ngữ lập trình.",
+      focusPoints: [
+        "Hiểu một trang web hoặc ứng dụng hoạt động qua những phần nào từ màn hình đến nơi lưu dữ liệu.",
+        "Làm quen tư duy giải quyết vấn đề và vai trò của từng nhóm ngôn ngữ lập trình.",
+        "Học theo từng chủ đề nhỏ tại Lộ trình học và tự đánh dấu tiến độ theo nhịp độ riêng.",
+      ],
+      ctaLabel: "Bắt đầu tại Lộ trình học",
+      ctaHref: "/learn/skill-tree",
+    },
+    {
+      id: "course-project",
+      title: "Làm Đồ án môn học",
+      audience:
+        "Dành cho sinh viên cần dựng sản phẩm chạy được rõ ràng, đúng trọng tâm",
+      guidance:
+        "Ưu tiên chọn bộ công nghệ gọn nhẹ, dễ cài đặt, dễ triển khai và tập trung giải quyết trọn vẹn luồng tính năng chính của đề bài.",
+      focusPoints: [
+        "Giữ cấu trúc dự án đơn giản để cả nhóm dễ đọc, dễ chạy thử và bảo vệ đồ án đúng hạn.",
+        "Tránh chia nhỏ hệ thống quá mức khi lượng người dùng thực tế chỉ ở quy mô bài tập.",
+        "Dùng công cụ Gợi ý công nghệ để kiểm tra sự tương thích và nhận bộ khung khởi tạo nhanh.",
+      ],
+      ctaLabel: "Chọn công nghệ cho Đồ án môn",
+      ctaHref: "/calculator",
+    },
+    {
+      id: "capstone",
+      title: "Làm Đồ án tốt nghiệp",
+      audience:
+        "Dành cho dự án quy mô đầy đủ hơn, cần tổ chức bài bản và có chiều sâu",
+      guidance:
+        "Chú trọng cách phân tách phần giao diện người dùng, phần xử lý nghiệp vụ và nơi lưu trữ dữ liệu mạch lạc để dễ giải thích và mở rộng.",
+      focusPoints: [
+        "Thiết kế ranh giới rõ ràng giữa giao diện, xử lý logic và cơ sở dữ liệu ngay từ đầu.",
+        "Chuẩn hóa biến môi trường, kiểm tra dữ liệu đầu vào và phân quyền người dùng an toàn.",
+        "Ước lượng công nghệ phù hợp với bài toán của bạn tại trang Gợi ý công nghệ.",
+      ],
+      ctaLabel: "Ước lượng cho Đồ án tốt nghiệp",
+      ctaHref: "/calculator",
+    },
+    {
+      id: "mvp",
+      title: "Xây sản phẩm khởi nghiệp (MVP)",
+      audience:
+        "Dành cho người muốn đưa ý tưởng ra thực tế nhanh, dễ mở rộng về sau",
+      guidance:
+        "Chọn công cụ vừa tầm để ra mắt sớm phiên bản đầu tiên, kiểm chứng với người dùng thật mà không tự làm phức tạp hệ thống quá sớm.",
+      focusPoints: [
+        "Tập trung vào tính năng cốt lõi mang lại giá trị cho người dùng thay vì tối ưu hạ tầng sớm.",
+        "Chọn công nghệ phổ biến, dễ tuyển người đồng hành và có tài liệu rõ ràng.",
+        "Thử mô phỏng cấu hình dự án và xuất bộ khung thư mục chuẩn chỉ trong vài bước.",
+      ],
+      ctaLabel: "Thiết kế cấu hình MVP",
+      ctaHref: "/calculator",
+    },
+  ],
+} as const;
+
+export const LEARNING_JOURNEY_COPY = {
+  heading: "Lộ trình 3 bước từ người mới đến tự dựng dự án",
+  subtitle:
+    "Đi từng bước chắc chắn để không bị ngợp giữa hàng trăm công cụ và khái niệm mới mỗi ngày.",
+  steps: [
+    {
+      stepNumber: "Bước 01",
+      title: "Nắm vững kiến thức nền tảng",
+      description:
+        "Hiểu cách internet, ứng dụng web, cơ sở dữ liệu và bảo mật vận hành bằng ngôn ngữ đời thường tại mục Lộ trình học.",
+      ctaLabel: "Mở Lộ trình học",
+      ctaHref: "/learn/skill-tree",
+    },
+    {
+      stepNumber: "Bước 02",
+      title: "Hiểu tư duy từng ngôn ngữ lập trình",
+      description:
+        "Biết mỗi ngôn ngữ sinh ra để giải quyết bài toán gì thay vì học thuộc cú pháp rời rạc.",
+      ctaLabel: null,
+      ctaHref: null,
+    },
+    {
+      stepNumber: "Bước 03",
+      title: "Chọn công nghệ vừa tầm & bắt tay làm",
+      description:
+        "Dùng công cụ Gợi ý công nghệ để chọn tổ hợp phù hợp với quy mô dự án của bạn và nhận cấu hình khởi tạo sẵn sàng.",
+      ctaLabel: "Mở Gợi ý công nghệ",
+      ctaHref: "/calculator",
+    },
+  ],
+} as const;
+
+export const VALUE_PILLARS_COPY = {
+  heading: "3 Nguyên tắc thực hành cốt lõi",
+  subtitle:
+    "Những nguyên tắc giúp bạn học bền vững, làm việc hiệu quả cùng AI và không bị lạc lối khi dự án lớn dần.",
+  pillars: [
+    {
+      id: "fundamentals-first",
+      title: "Hiểu bản chất trước, dùng AI sau",
+      description:
+        "Vững tư duy gốc để tự tin kiểm soát, đọc hiểu và sửa được mã nguồn do AI hỗ trợ tạo ra.",
+    },
+    {
+      id: "right-sized",
+      title: "Vừa tầm quy mô, tránh rườm rà",
+      description:
+        "Mỗi bài toán có một mức độ phù hợp riêng — không ôm đồm công nghệ phức tạp khi chưa cần thiết.",
+    },
+    {
+      id: "structured-practice",
+      title: "Thực hành có cấu trúc ngay từ đầu",
+      description:
+        "Có sẵn bộ khung thư mục chuẩn, file cấu hình rõ ràng và lệnh khởi tạo nhanh khi bạn sẵn sàng bắt tay vào làm.",
+    },
+  ],
 } as const;
 
 export const CLI_QUICKSTART_COPY = {
-  heading: "Bắt đầu nhanh với CLI",
+  heading: "Khởi tạo nhanh dự án khi bạn đã sẵn sàng",
   subtitle:
-    "Chạy trực tiếp trên terminal cá nhân để khởi tạo khung dự án chuẩn và kiểm tra cấu hình cổng trước khi lập trình.",
+    "Chạy trực tiếp trên terminal cá nhân để tạo sẵn bộ khung thư mục gọn gàng và kiểm tra môi trường làm việc trước khi code.",
   commands: [
     {
       id: "init",
       command: "npx allaboutit init",
       description:
-        "Khởi tạo nhanh cấu trúc dự án đa tầng, file cấu hình Caddyfile, docker-compose và hướng dẫn chuẩn.",
+        "Tạo nhanh bộ khung thư mục chuẩn, file cấu hình môi trường mẫu và hướng dẫn bắt đầu.",
     },
     {
       id: "doctor",
       command: "npx allaboutit doctor",
       description:
-        "Kiểm tra tự động cổng kết nối, biến môi trường và tính sẵn sàng của môi trường làm việc.",
+        "Kiểm tra tự động công cụ cần thiết và tính sẵn sàng của môi trường lập trình trên máy.",
     },
   ],
 } as const;
@@ -221,10 +330,242 @@ export const CALCULATOR_COPY = {
 } as const;
 
 export const PRESETS_COPY = {
+  badge: "Cẩm nang Thực hành · Cấu hình Kiến trúc Cá nhân",
   title: "My Presets",
   description:
-    "Không gian lưu trữ và quản lý các cấu hình kiến trúc bạn đã thiết kế từ Architecture Calculator (yêu cầu tài khoản thành viên).",
+    "Lưu trữ, xem lại sơ đồ tầng, sao chép file .env chuẩn cổng và khởi tạo nhanh dự án từ các cấu hình bạn đã thiết kế trên Architecture Calculator.",
   ctaLabel: "Thiết kế cấu hình mới tại Calculator",
+  searchPlaceholder: "Tìm theo tên Preset, lĩnh vực hoặc miền...",
+  searchAriaLabel: "Tìm kiếm Preset",
+  scaleFilterAriaLabel: "Lọc theo quy mô dự án",
+  allScalesLabel: "Tất cả quy mô",
+  loadingAriaLabel: "Đang tải danh sách Preset",
+  loadErrorTitle: "Không thể tải danh sách Preset",
+  loadErrorFallback: "Không thể kết nối máy chủ để tải Preset của bạn.",
+  forbiddenError:
+    "Bạn không có quyền truy cập hoặc chỉnh sửa Preset này (chỉ chủ sở hữu mới được phép).",
+  validationErrorFallback:
+    "Cấu hình hoặc biến môi trường (.env) chưa hợp lệ. Vui lòng kiểm tra lại.",
+  retryLabel: "Thử lại",
+  emptyTitle: "Bạn chưa lưu Preset kiến trúc nào",
+  emptyDescription:
+    "Hãy mở Architecture Calculator để chọn công nghệ cho từng tầng và lưu lại mẫu cấu hình đầu tiên của bạn.",
+  filteredEmptyTitle: "Không tìm thấy Preset nào khớp bộ lọc hiện tại",
+  clearFiltersLabel: "Xóa bộ lọc",
+  viewDetailsLabel: "Xem chi tiết & .env",
+  editLabel: "Sửa",
+  deleteLabel: "Xóa",
+  copyEnvLabel: "Copy .env",
+  copyCliLabel: "Copy CLI",
+  copiedLabel: "Đã chép!",
+  cliPrefix: "npx allaboutit init --preset",
+  updatedAtLabel: "Cập nhật",
+  layersCountLabel: "tầng đã chọn",
+  detailDrawer: {
+    title: "Chi tiết Cấu hình Preset",
+    closeAriaLabel: "Đóng chi tiết Preset",
+    layersHeading: "Các tầng công nghệ đã chọn",
+    cliHeading: "Lệnh khởi tạo nhanh với CLI",
+    envHeading: "Nội dung .env đã sinh (Locked Ports)",
+    noEnvFallback: "# Chưa có nội dung .env cho cấu hình này.",
+  },
+  editModal: {
+    title: "Chỉnh sửa Preset",
+    closeAriaLabel: "Đóng hộp thoại chỉnh sửa Preset",
+    titleLabel: "Tên Preset (2 – 120 ký tự)",
+    titlePlaceholder: "VD: SaaS E-Commerce Modular Stack",
+    scaleLabel: "Quy mô dự án (Scale)",
+    fieldLabel: "Lĩnh vực (Field)",
+    fieldPlaceholder: "VD: Full-Stack Web, AI...",
+    domainLabel: "Miền nghiệp vụ (Domain)",
+    domainPlaceholder: "VD: EdTech, FinTech...",
+    envLabel: "Nội dung .env (tùy chọn)",
+    titleLengthError: "Tên Preset phải từ 2 đến 120 ký tự.",
+    cancelLabel: "Hủy",
+    submitLabel: "Lưu thay đổi",
+    submittingLabel: "Đang lưu...",
+  },
+  deleteModal: {
+    title: "Xác nhận xóa Preset",
+    closeAriaLabel: "Đóng hộp thoại xác nhận xóa",
+    descriptionPrefix: "Bạn có chắc chắn muốn xóa Preset",
+    descriptionSuffix: "? Thao tác này sẽ xóa vĩnh viễn cấu hình khỏi tài khoản của bạn.",
+    cancelLabel: "Giữ lại",
+    confirmLabel: "Xóa Preset",
+    deletingLabel: "Đang xóa...",
+  },
+} as const;
+
+export const ADMIN_COPY = {
+  common: {
+    retryLabel: "Thử lại",
+    refreshLabel: "Làm mới",
+    prevPage: "Trang trước",
+    nextPage: "Trang sau",
+    pagePrefix: "Trang",
+    emptyValue: "—",
+    cancelLabel: "Hủy",
+    closeLabel: "Đóng",
+  },
+  dashboard: {
+    badge: "SHELL-02 · SCR-07 · Trung tâm Quản trị & Đồng bộ CMS",
+    title: "Tổng quan Hệ thống & Đồng bộ 1 Chiều CMS",
+    subtitle:
+      "Theo dõi quy mô dữ liệu hiện hành và kích hoạt luồng đồng bộ chỉ đọc 1 chiều từ Google Sheets (Framework) và Google Drive (Knowledge / Programming_Language).",
+    loadingAriaLabel: "Đang tải thống kê quản trị",
+    loadErrorTitle: "Không thể tải thống kê hệ thống",
+    loadErrorFallback: "Không thể kết nối Core API để lấy số liệu quản trị.",
+    stats: {
+      users: "Người dùng",
+      presets: "Presets đã lưu",
+      stacks: "TechStacks hoạt động",
+      chunks: "Knowledge Chunks (RAG)",
+      skillNodes: "Bài học Skill Tree",
+      registryHash: "Registry Hash hiện hành",
+      lastSync: "Lần đồng bộ gần nhất",
+      neverSynced: "Chưa có lịch sử đồng bộ",
+    },
+    sync: {
+      heading: "Điều khiển Đồng bộ 1 Chiều CMS (Readonly)",
+      readonlyNotice:
+        "Nguyên tắc an toàn: Hệ thống chỉ đọc 1 chiều từ Google Sheets Framework & Google Drive (Knowledge / Programming_Language) vào PostgreSQL + Redis, tuyệt đối không ghi ngược lên CMS.",
+      sourceLabel: "Phạm vi đồng bộ",
+      sourceOptions: {
+        all: "Tất cả (Sheets + Drive)",
+        sheets: "Chỉ Google Sheets (Framework)",
+        drive: "Chỉ Google Drive (Knowledge & Ngôn ngữ)",
+      },
+      dryRunButton: "Dry Run (Kiểm tra thử)",
+      dryRunRunning: "Đang kiểm tra thử...",
+      syncNowButton: "Sync Now (Đồng bộ chính thức)",
+      syncNowRunning: "Đang đồng bộ...",
+      successTitle: "Đồng bộ hoàn tất thành công",
+      dryRunSuccessTitle: "Kiểm tra thử (Dry Run) hợp lệ",
+      recordsLabel: "Bản ghi xử lý",
+      durationLabel: "Thời gian",
+      hashLabel: "Version Hash",
+      error422Title:
+        "Phát hiện lỗi dữ liệu nguồn CMS (422 Unprocessable Entity) — Đã giữ nguyên snapshot hiện tại",
+      error422Subtitle:
+        "Vui lòng sửa các dòng bên dưới trực tiếp trên Google Sheets / Drive rồi chạy lại Dry Run hoặc Sync Now.",
+      errorFallback: "Không thể thực hiện đồng bộ CMS.",
+      tableHeaders: {
+        sheetTab: "Sheet Tab / Nguồn",
+        rowNumber: "Dòng (Row)",
+        field: "Trường (Field)",
+        message: "Chi tiết lỗi",
+      },
+    },
+  },
+  stacks: {
+    badge: "SCR-08 · Quản trị TechStacks & Templates",
+    title: "Quản trị Danh mục TechStack",
+    subtitle:
+      "Kiểm duyệt, tạo mới, cập nhật hoặc lưu trữ các công nghệ theo từng tầng kiến trúc (Client, Server, AI, Mobile...).",
+    createButton: "Thêm TechStack mới",
+    searchPlaceholder: "Tìm theo tên, slug hoặc ngôn ngữ...",
+    searchAriaLabel: "Tìm kiếm TechStack",
+    layerAllLabel: "Tất cả tầng",
+    statusAllLabel: "Trạng thái mặc định (APPROVED)",
+    loadingAriaLabel: "Đang tải danh sách TechStack",
+    loadErrorTitle: "Không thể tải danh sách TechStack",
+    loadErrorFallback: "Không thể tải danh mục TechStack từ Core API.",
+    emptyTitle: "Chưa có TechStack nào khớp bộ lọc",
+    emptyDescription:
+      "Thử thay đổi bộ lọc tầng/trạng thái hoặc đồng bộ dữ liệu từ Google Sheets Framework.",
+    tableHeaders: {
+      name: "Tên & Slug",
+      layer: "Tầng",
+      language: "Ngôn ngữ",
+      port: "Port",
+      status: "Trạng thái",
+      actions: "Thao tác",
+    },
+    editLabel: "Sửa",
+    archiveLabel: "Lưu trữ",
+    archivingLabel: "Đang lưu trữ...",
+    modal: {
+      createTitle: "Thêm TechStack mới",
+      editTitle: "Cập nhật TechStack",
+      closeAriaLabel: "Đóng hộp thoại TechStack",
+      nameLabel: "Tên hiển thị *",
+      namePlaceholder: "VD: NestJS",
+      slugLabel: "Slug (tự tạo nếu để trống)",
+      slugPlaceholder: "VD: server-nestjs",
+      layerLabel: "Tầng kiến trúc *",
+      languageLabel: "Ngôn ngữ lập trình",
+      languagePlaceholder: "VD: TypeScript",
+      portLabel: "Port mặc định (không dùng 5432, 6379)",
+      portPlaceholder: "VD: 3000",
+      repoUrlLabel: "GitHub Repository URL",
+      repoUrlPlaceholder: "https://github.com/owner/repo",
+      statusLabel: "Trạng thái kiểm duyệt",
+      submitCreate: "Tạo TechStack",
+      submitEdit: "Lưu cập nhật",
+      submitting: "Đang lưu...",
+      saveErrorFallback: "Không thể lưu TechStack. Kiểm tra lại dữ liệu nhập.",
+    },
+  },
+  syncLogs: {
+    badge: "SCR-09 · Nhật ký Đồng bộ & Kiểm tra Rollback",
+    title: "Lịch sử Đồng bộ CMS & Lỗi 422",
+    subtitle:
+      "Theo dõi toàn bộ các phiên đồng bộ tự động/thủ công, kiểm tra trạng thái SUCCESS / FAILED / ROLLED_BACK và chi tiết lỗi theo từng dòng.",
+    sourceAllLabel: "Tất cả nguồn",
+    statusAllLabel: "Tất cả trạng thái",
+    loadingAriaLabel: "Đang tải lịch sử đồng bộ",
+    loadErrorTitle: "Không thể tải lịch sử đồng bộ",
+    loadErrorFallback: "Không thể kết nối API lịch sử đồng bộ.",
+    emptyTitle: "Chưa có nhật ký đồng bộ nào",
+    emptyDescription:
+      "Chạy Dry Run hoặc Sync Now tại trang Tổng quan Quản trị để ghi nhận nhật ký đầu tiên.",
+    tableHeaders: {
+      time: "Thời gian",
+      source: "Nguồn",
+      status: "Trạng thái",
+      records: "Số bản ghi",
+      duration: "Thời lượng",
+      triggeredBy: "Người thực hiện",
+      actions: "Chi tiết",
+    },
+    inspectButton: "Xem log",
+    drawer: {
+      title: "Chi tiết Phiên Đồng bộ",
+      closeAriaLabel: "Đóng chi tiết log đồng bộ",
+      loadingAriaLabel: "Đang tải chi tiết log",
+      loadErrorFallback: "Không thể tải chi tiết log đồng bộ.",
+      snapshotLabel: "Snapshot Hash",
+      errorMessageLabel: "Thông báo lỗi",
+      errorDetailsHeading: "Danh sách lỗi chi tiết (422 Rollback Inspector)",
+      noErrorsText: "Phiên đồng bộ này không ghi nhận lỗi chi tiết.",
+    },
+  },
+  users: {
+    badge: "SCR-10 · Quản trị Người dùng & Phân quyền RBAC",
+    title: "Danh bạ Người dùng & Phân quyền",
+    subtitle:
+      "Quản lý vai trò 4 cấp (GUEST, MEMBER, CONTRIBUTOR, ADMIN). Hệ thống tự động chặn thao tác tự hạ quyền hoặc hạ quyền Admin cuối cùng.",
+    searchPlaceholder: "Tìm theo username, email hoặc GitHub ID...",
+    searchAriaLabel: "Tìm kiếm người dùng",
+    roleAllLabel: "Tất cả vai trò",
+    loadingAriaLabel: "Đang tải danh sách người dùng",
+    loadErrorTitle: "Không thể tải danh sách người dùng",
+    loadErrorFallback: "Không thể kết nối API quản trị người dùng.",
+    emptyTitle: "Không tìm thấy người dùng nào",
+    emptyDescription: "Thử thay đổi từ khóa tìm kiếm hoặc bộ lọc vai trò.",
+    tableHeaders: {
+      user: "Người dùng",
+      email: "Email",
+      role: "Vai trò hiện tại",
+      activity: "Hoạt động",
+      createdAt: "Ngày tham gia",
+      updateRole: "Cập nhật vai trò",
+    },
+    presetsUnit: "presets",
+    updatingLabel: "Đang cập nhật...",
+    roleUpdateSuccess: "Đã cập nhật vai trò thành công.",
+    roleUpdateErrorFallback: "Không thể cập nhật vai trò người dùng.",
+  },
 } as const;
 
 export const AUTH_MODAL_COPY = {
