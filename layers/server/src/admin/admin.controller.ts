@@ -2,9 +2,12 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   Patch,
+  Post,
   Query,
 } from '@nestjs/common';
 import {
@@ -27,6 +30,7 @@ import {
   type PaginatedAdminUsersResult,
 } from './admin.service.js';
 import { QueryAdminUsersDto, UpdateUserRoleDto } from './dto/admin.dto.js';
+import { TelemetryService, type TelemetrySyncResult } from './telemetry.service.js';
 
 @ApiTags('Admin')
 @ApiBearerAuth('access-token')
@@ -34,7 +38,10 @@ import { QueryAdminUsersDto, UpdateUserRoleDto } from './dto/admin.dto.js';
 @Roles(Role.ADMIN)
 @Controller('v1/admin')
 export class AdminController {
-  constructor(private readonly adminService: AdminService) {}
+  constructor(
+    private readonly adminService: AdminService,
+    private readonly telemetryService: TelemetryService,
+  ) {}
 
   @Get('users')
   @ApiOperation({ summary: 'List users with pagination, role filter, and search (Admin only)' })
@@ -74,5 +81,16 @@ export class AdminController {
   @ApiResponse({ status: 200, description: 'System counts, active registry hash, and last sync' })
   async getDashboardStats(): Promise<AdminDashboardStats> {
     return this.adminService.getDashboardStats();
+  }
+
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Post('telemetry/sync')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Sync GitHub repository telemetry (stars, lastCommitAt, isStale) for active TechStacks (Admin only)' })
+  @ApiResponse({ status: 200, description: 'GitHub telemetry sync summary' })
+  @ApiResponse({ status: 401, description: 'Authentication required' })
+  @ApiResponse({ status: 403, description: 'Admin role required' })
+  async syncTelemetry(@CurrentUser() user: AuthenticatedUser): Promise<TelemetrySyncResult> {
+    return this.telemetryService.syncGithubTelemetry(user.id);
   }
 }

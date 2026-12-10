@@ -79,29 +79,66 @@ export class OAuthRedirectQueryDto {
   redirect?: string;
 }
 
-export class GitHubCallbackQueryDto {
-  @ApiProperty({ description: 'GitHub OAuth authorization code' })
+export class OAuthCallbackQueryDto {
+  @ApiPropertyOptional({ description: 'OAuth authorization code' })
+  @IsOptional()
   @IsString()
-  @MinLength(1)
-  code!: string;
+  code?: string;
 
-  @ApiProperty({ description: 'One-time CSRF state token stored in Redis' })
+  @ApiPropertyOptional({ description: 'One-time CSRF state token stored in Redis' })
+  @IsOptional()
   @IsString()
-  @MinLength(1)
-  state!: string;
+  state?: string;
+
+  @ApiPropertyOptional({ description: 'OAuth error code returned by provider' })
+  @IsOptional()
+  @IsString()
+  error?: string;
+
+  @ApiPropertyOptional({ description: 'OAuth error description returned by provider' })
+  @IsOptional()
+  @IsString()
+  error_description?: string;
+
+  @ApiPropertyOptional({ description: 'OAuth error URI returned by provider' })
+  @IsOptional()
+  @IsString()
+  error_uri?: string;
+
+  @ApiPropertyOptional({ description: 'RFC 9207 OAuth authorization server issuer identifier' })
+  @IsOptional()
+  @IsString()
+  iss?: string;
+
+  @ApiPropertyOptional({ description: 'Granted OAuth scopes' })
+  @IsOptional()
+  @IsString()
+  scope?: string;
+
+  @ApiPropertyOptional({ description: 'Google OAuth authenticated user index' })
+  @IsOptional()
+  @IsString()
+  authuser?: string;
+
+  @ApiPropertyOptional({ description: 'OIDC prompt parameter echoed on callback' })
+  @IsOptional()
+  @IsString()
+  prompt?: string;
+
+  @ApiPropertyOptional({ description: 'Google Workspace hosted domain parameter' })
+  @IsOptional()
+  @IsString()
+  hd?: string;
+
+  @ApiPropertyOptional({ description: 'OIDC session_state parameter' })
+  @IsOptional()
+  @IsString()
+  session_state?: string;
 }
 
-export class GoogleCallbackQueryDto {
-  @ApiProperty({ description: 'Google OAuth authorization code' })
-  @IsString()
-  @MinLength(1)
-  code!: string;
+export class GitHubCallbackQueryDto extends OAuthCallbackQueryDto {}
 
-  @ApiProperty({ description: 'One-time CSRF state token stored in Redis' })
-  @IsString()
-  @MinLength(1)
-  state!: string;
-}
+export class GoogleCallbackQueryDto extends OAuthCallbackQueryDto {}
 
 export class EmailOtpRequestDto {
   @ApiProperty({
@@ -138,11 +175,14 @@ export class EmailOtpRequestResponseDto {
   @ApiProperty({ example: true })
   sent!: boolean;
 
-  @ApiProperty({ example: 600 })
+  @ApiProperty({ example: 300 })
   expiresInSeconds!: number;
 
   @ApiProperty({ example: 60 })
   cooldownSeconds!: number;
+
+  @ApiProperty({ enum: ['smtp', 'dev_console'], example: 'smtp' })
+  delivery!: 'smtp' | 'dev_console';
 }
 
 export class SanitizedUserDto {

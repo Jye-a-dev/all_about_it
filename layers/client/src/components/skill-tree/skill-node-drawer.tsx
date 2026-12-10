@@ -12,6 +12,7 @@ import {
   RefreshCw,
   X,
 } from "lucide-react";
+import { Can } from "@/components/auth";
 import { Button } from "@/components/ui/button";
 import { SKILL_TREE_COPY } from "@/constants/copy";
 import { fetchSkillNodeDetail, fetchTechStacks } from "@/lib/skills-api";
@@ -153,7 +154,7 @@ export function SkillNodeDrawer({
             type="button"
             onClick={onClose}
             aria-label={SKILL_TREE_COPY.drawer.closeAriaLabel}
-            className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-zinc-200 text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:border-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
+            className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg border border-zinc-200 text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:border-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
           >
             <X className="h-4 w-4" />
           </button>
@@ -261,38 +262,43 @@ export function SkillNodeDrawer({
             slug: {node.slug}
           </span>
 
-          {isAuthenticated ? (
-            <Button
-              type="button"
-              size="sm"
-              variant={node.completed ? "outline" : "primary"}
-              disabled={isPendingProgress}
-              onClick={() => onToggleComplete(node)}
-              className="gap-1.5"
-            >
-              {node.completed ? (
-                <>
-                  <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                  <span>Đã hoàn thành (Bỏ đánh dấu)</span>
-                </>
-              ) : (
-                <>
-                  <Circle className="h-4 w-4" />
-                  <span>Đánh dấu đã học</span>
-                </>
-              )}
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              size="sm"
-              onClick={onLogin}
-              className="gap-1.5"
-            >
-              <LogIn className="h-3.5 w-3.5" />
-              <span>Đăng nhập GitHub để lưu tiến độ</span>
-            </Button>
-          )}
+          <Can
+            permission="skills:progress"
+            fallback={
+              <Button
+                type="button"
+                size="sm"
+                onClick={onLogin}
+                className="min-h-11 gap-1.5"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                <span>{SKILL_TREE_COPY.drawer.guestSaveProgressLabel}</span>
+              </Button>
+            }
+          >
+            {isAuthenticated ? (
+              <Button
+                type="button"
+                size="sm"
+                variant={node.completed ? "outline" : "primary"}
+                disabled={isPendingProgress}
+                onClick={() => onToggleComplete(node)}
+                className="min-h-11 gap-1.5"
+              >
+                {node.completed ? (
+                  <>
+                    <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                    <span>{SKILL_TREE_COPY.drawer.unmarkDoneLabel}</span>
+                  </>
+                ) : (
+                  <>
+                    <Circle className="h-4 w-4" />
+                    <span>{SKILL_TREE_COPY.drawer.markDoneLabel}</span>
+                  </>
+                )}
+              </Button>
+            ) : null}
+          </Can>
         </footer>
       </aside>
     </div>

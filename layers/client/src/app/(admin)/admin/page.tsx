@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import {
   AlertTriangle,
   BookmarkCheck,
@@ -16,7 +17,12 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ADMIN_COPY } from "@/constants/copy";
-import { fetchAdminStats, triggerAdminSync } from "@/lib/admin-api";
+import {
+  fetchAdminStats,
+  fetchAdminSyncLogById,
+  triggerAdminSync,
+  triggerAdminTelemetrySync,
+} from "@/lib/admin-api";
 import { ApiError } from "@/lib/api-client";
 import type {
   AdminDashboardStats,
@@ -24,6 +30,14 @@ import type {
   SyncExecutionResponse,
   SyncSourceScope,
 } from "@/types/admin";
+
+const CmsSyncPreviewModal = dynamic(
+  () =>
+    import("@/components/admin/cms-sync-preview-modal").then(
+      (mod) => mod.CmsSyncPreviewModal
+    ),
+  { ssr: false }
+);
 
 function extract422Errors(err: unknown): CmsValidationErrorDetail[] {
   if (!(err instanceof ApiError) || err.statusCode !== 422) {
@@ -54,6 +68,21 @@ export default function AdminDashboardPage() {
   const [syncResult, setSyncResult] = useState<SyncExecutionResponse | null>(null);
   const [syncErrorMsg, setSyncErrorMsg] = useState<string | null>(null);
   const [validationErrors, setValidationErrors] = useState<CmsValidationErrorDetail[]>([]);
+  const [previewResult, setPreviewResult] = useState<SyncExecutionResponse | null>(null);
+  const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false);
+  const [syncProgressMsg, setSyncProgressMsg] = useState<string | null>(null);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  const [isTelemetrySyncing, setIsTelemetrySyncing] = useState(false);
+  const [telemetrySuccessMsg, setTelemetrySuccessMsg] = useState<string | null>(null);
+  const [telemetryErrorMsg, setTelemetryErrorMsg] = useState<string | null>(null);
 
   const loadStats = useCallback(async () => {
     setIsLoading(true);
@@ -96,23 +125,117 @@ export default function AdminDashboardPage() {
     };
   }, []);
 
-  const handleSync = async (dryRun: boolean) => {
-    setSyncingMode(dryRun ? "dry" : "live");
+  const handlePreviewSync = async (mode: "dry" | "live") => {
+    setSyncingMode(mode);
     setSyncResult(null);
     setSyncErrorMsg(null);
     setValidationErrors([]);
+    setPreviewResult(null);
 
     try {
       const result = await triggerAdminSync({
         source: sourceScope,
-        dryRun,
+        dryRun: true,
       });
+      if ("versionHash" in result) {
+        setPreviewResult(result);
+        if (mode === "dry") {
+          setSyncResult(result);
+        }
+        setIsPreviewModalOpen(true);
+      }
+    } catch (err) {
+      const details = extract422Errors(err);
+      if (details.length > 0) {
+        setValidationErrors(details);
+        setSyncErrorMsg(ADMIN_COPY.dashboard.sync.error422Title);
+        setIsPreviewModalOpen(true);
+      } else {
+        setSyncErrorMsg(
+          err instanceof Error && err.message
+            ? err.message
+            : ADMIN_COPY.dashboard.sync.errorFallback
+        );
+      }
+    } finally {
+      setSyncingMode(null);
+    }
+  };
+
+  const handleConfirmLiveSync = async () => {
+    setSyncingMode("live");
+    setSyncErrorMsg(null);
+    setValidationErrors([]);
+    setSyncProgressMsg(
+      "Đang đồng bộ dữ liệu từ Google Sheets & Drive vào hệ thống..."
+    );
+
+    try {
+      const result = await triggerAdminSync({
+        source: sourceScope,
+        dryRun: false,
+      });
+
+      if ("syncLogId" in result) {
+        const maxAttempts = 80; // 80 * 1.5s = 120s
+        for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+          await new Promise((resolve) => window.setTimeout(resolve, 1500));
+          if (!isMountedRef.current) return;
+
+          const log = await fetchAdminSyncLogById(result.syncLogId);
+          if (log.status === "SUCCESS") {
+            setSyncResult({
+              versionHash: log.versionHash ?? log.snapshot?.versionHash ?? "",
+              snapshotId: log.snapshot?.id ?? null,
+              recordsProcessed: log.recordsProcessed,
+              durationMs: log.durationMs ?? 0,
+              dryRun: false,
+            });
+            setIsPreviewModalOpen(false);
+            await loadStats();
+            return;
+          }
+
+          if (log.status === "FAILED") {
+            const rawDetails = log.errorDetailsJson;
+            if (Array.isArray(rawDetails)) {
+              const details = rawDetails.filter(
+                (item): item is CmsValidationErrorDetail =>
+                  Boolean(item) &&
+                  typeof item === "object" &&
+                  "sheetTab" in item &&
+                  "rowNumber" in item &&
+                  "field" in item &&
+                  "message" in item
+              );
+              if (details.length > 0) {
+                setValidationErrors(details);
+                setSyncErrorMsg(ADMIN_COPY.dashboard.sync.error422Title);
+                return;
+              }
+            }
+            const detailMessage =
+              rawDetails &&
+              !Array.isArray(rawDetails) &&
+              typeof rawDetails.message === "string"
+                ? rawDetails.message
+                : log.errorMessage || ADMIN_COPY.dashboard.sync.errorFallback;
+            setSyncErrorMsg(detailMessage);
+            return;
+          }
+        }
+
+        setSyncErrorMsg(
+          "Quá thời gian chờ đồng bộ (120s). Vui lòng kiểm tra trạng thái tại Nhật ký Đồng bộ."
+        );
+        return;
+      }
+
       if ("versionHash" in result) {
         setSyncResult(result);
       }
-      if (!dryRun) {
-        await loadStats();
-      }
+      setIsPreviewModalOpen(false);
+      await loadStats();
     } catch (err) {
       const details = extract422Errors(err);
       if (details.length > 0) {
@@ -126,7 +249,33 @@ export default function AdminDashboardPage() {
         );
       }
     } finally {
-      setSyncingMode(null);
+      if (isMountedRef.current) {
+        setSyncProgressMsg(null);
+        setSyncingMode(null);
+      }
+    }
+  };
+
+  const handleTelemetrySync = async () => {
+    setIsTelemetrySyncing(true);
+    setTelemetrySuccessMsg(null);
+    setTelemetryErrorMsg(null);
+    try {
+      const res = await triggerAdminTelemetrySync();
+      const updatedSuffix =
+        typeof res.updated === "number" ? ` (${res.updated} TechStack)` : "";
+      setTelemetrySuccessMsg(
+        res.message || `${ADMIN_COPY.dashboard.telemetry.successTitle}${updatedSuffix}`
+      );
+      await loadStats();
+    } catch (err) {
+      setTelemetryErrorMsg(
+        err instanceof Error && err.message
+          ? err.message
+          : ADMIN_COPY.dashboard.telemetry.errorFallback
+      );
+    } finally {
+      setIsTelemetrySyncing(false);
     }
   };
 
@@ -135,7 +284,7 @@ export default function AdminDashboardPage() {
       <section className="workbench-reveal rounded-2xl border border-zinc-200 bg-white p-6 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <div className="inline-flex items-center gap-2 rounded-full border border-amber-300/60 bg-amber-50 px-3 py-1 font-mono text-[11px] font-medium text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+            <div className="inline-flex items-center gap-2 rounded-md border border-zinc-200 bg-zinc-50 px-2.5 py-1 font-mono text-[11px] font-medium text-zinc-700 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300">
               <ShieldCheck className="h-3.5 w-3.5" />
               <span>{ADMIN_COPY.dashboard.badge}</span>
             </div>
@@ -189,7 +338,7 @@ export default function AdminDashboardPage() {
                 variant="outline"
                 size="sm"
                 onClick={() => void loadStats()}
-                className="mt-3 min-h-11-2"
+                className="mt-3 min-h-11 gap-2"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
                 <span>{ADMIN_COPY.common.retryLabel}</span>
@@ -315,7 +464,7 @@ export default function AdminDashboardPage() {
               type="button"
               variant="outline"
               disabled={syncingMode !== null}
-              onClick={() => void handleSync(true)}
+              onClick={() => void handlePreviewSync("dry")}
               className="min-h-11 gap-2"
             >
               <FlaskConical className="h-4 w-4" />
@@ -330,7 +479,7 @@ export default function AdminDashboardPage() {
               type="button"
               variant="primary"
               disabled={syncingMode !== null}
-              onClick={() => void handleSync(false)}
+              onClick={() => void handlePreviewSync("live")}
               className="min-h-11 gap-2"
             >
               <Play className="h-4 w-4" />
@@ -426,6 +575,63 @@ export default function AdminDashboardPage() {
           </div>
         ) : null}
       </section>
+
+      <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-xs dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+              {ADMIN_COPY.dashboard.telemetry.heading}
+            </h3>
+            <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
+              {ADMIN_COPY.dashboard.telemetry.description}
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={isTelemetrySyncing}
+            onClick={() => void handleTelemetrySync()}
+            className="min-h-11 shrink-0 gap-2"
+          >
+            <GitBranch className="h-4 w-4" />
+            <span>
+              {isTelemetrySyncing
+                ? ADMIN_COPY.dashboard.telemetry.runningButton
+                : ADMIN_COPY.dashboard.telemetry.triggerButton}
+            </span>
+          </Button>
+        </div>
+
+        {telemetrySuccessMsg ? (
+          <div
+            role="status"
+            className="mt-4 flex items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 p-3.5 text-xs font-medium text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200"
+          >
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <span>{telemetrySuccessMsg}</span>
+          </div>
+        ) : null}
+
+        {telemetryErrorMsg ? (
+          <div
+            role="alert"
+            className="mt-4 flex items-center gap-2 rounded-xl border border-red-300 bg-red-50 p-3.5 text-xs font-medium text-red-900 dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-200"
+          >
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>{telemetryErrorMsg}</span>
+          </div>
+        ) : null}
+      </section>
+      <CmsSyncPreviewModal
+        isOpen={isPreviewModalOpen}
+        previewResult={previewResult}
+        validationErrors={validationErrors}
+        isConfirming={syncingMode === "live"}
+        syncProgressMessage={syncProgressMsg}
+        syncErrorMessage={syncErrorMsg}
+        onConfirm={() => void handleConfirmLiveSync()}
+        onClose={() => setIsPreviewModalOpen(false)}
+      />
     </div>
   );
 }

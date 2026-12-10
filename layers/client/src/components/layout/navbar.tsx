@@ -15,24 +15,13 @@ import {
   Sun,
   X,
 } from "lucide-react";
-import { NAV_ITEMS, type Role } from "@/config/rbac.config";
+import { NAV_ITEMS } from "@/config/rbac.config";
 import { APP_COPY } from "@/constants/copy";
 import { usePermission } from "@/hooks/use-permission";
 import { useAuth } from "@/providers/auth-provider";
 import { MobileNav } from "@/components/layout/mobile-nav";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/utils/cn";
-
-const ROLE_BADGE_STYLES: Record<Role, string> = {
-  GUEST:
-    "border-zinc-200 bg-zinc-100 text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300",
-  MEMBER:
-    "border-zinc-300 bg-zinc-100 text-zinc-800 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200",
-  CONTRIBUTOR:
-    "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300",
-  ADMIN:
-    "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-300",
-};
 
 function subscribeTheme(callback: () => void) {
   window.addEventListener("allaboutit-theme-change", callback);
@@ -49,7 +38,7 @@ function getThemeSnapshot(): boolean {
   return window.matchMedia("(prefers-color-scheme: dark)").matches;
 }
 
-function ThemeToggle() {
+export function ThemeToggle() {
   const isDark = useSyncExternalStore(
     subscribeTheme,
     getThemeSnapshot,
@@ -92,11 +81,9 @@ export function Navbar() {
     useAuth();
   const { canVisit } = usePermission();
 
-  const visibleNavItems = NAV_ITEMS.filter((item) => canVisit(item.href));
-  const primaryNavItems = visibleNavItems.filter(
-    (item) => item.href !== "/admin"
+  const visibleNavItems = NAV_ITEMS.filter(
+    (item) => item.href !== "/admin" && canVisit(item.href)
   );
-  const adminNavItem = visibleNavItems.find((item) => item.href === "/admin");
 
   return (
     <header className="sticky top-0 z-40 border-b border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
@@ -119,7 +106,7 @@ export function Navbar() {
             aria-label={APP_COPY.nav.mainAriaLabel}
             className="hidden items-center gap-1 md:flex"
           >
-            {primaryNavItems.map((item) => {
+            {visibleNavItems.map((item) => {
               const active =
                 item.href === "/"
                   ? pathname === "/"
@@ -152,21 +139,6 @@ export function Navbar() {
         <div className="flex items-center gap-2">
           <ThemeToggle />
 
-          {adminNavItem ? (
-            <Link
-              href={adminNavItem.href}
-              className={cn(
-                "hidden min-h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors md:inline-flex",
-                pathname.startsWith("/admin")
-                  ? "border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-950"
-                  : "border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
-              )}
-            >
-              <Shield className="h-3.5 w-3.5" />
-              <span>Admin</span>
-            </Link>
-          ) : null}
-
           {isLoading ? (
             <div
               aria-label="Loading session"
@@ -193,16 +165,8 @@ export function Navbar() {
                     {user.username.slice(0, 1).toUpperCase()}
                   </span>
                 )}
-                <span className="max-w-30 truncate text-xs font-medium text-zinc-900 dark:text-zinc-100">
+                <span className="max-w-32 truncate text-xs font-medium text-zinc-900 dark:text-zinc-100">
                   {user.username}
-                </span>
-                <span
-                  className={cn(
-                    "rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium",
-                    ROLE_BADGE_STYLES[role]
-                  )}
-                >
-                  {role}
                 </span>
                 <ChevronDown className="h-3.5 w-3.5 text-zinc-500" />
               </button>
@@ -287,9 +251,7 @@ export function Navbar() {
         pathname={pathname}
         navItems={visibleNavItems}
         user={user}
-        role={role}
         isAuthenticated={isAuthenticated}
-        roleBadgeStyles={ROLE_BADGE_STYLES}
         onClose={() => setMobileOpen(false)}
         onOpenAuthModal={() => openAuthModal(pathname)}
         onLogout={logout}

@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { InjectQueue } from '@nestjs/bullmq';
 import {
+  BadGatewayException,
+  HttpException,
   Injectable,
   Logger,
   NotFoundException,
@@ -20,8 +22,16 @@ import { CmsValidationException, CmsValidatorService } from './cms-validator.ser
 import type {
   CmsSourceOverrides,
   DriveSyncStats,
+  SyncDiffAddedItem,
+  SyncDiffChangedItem,
+  SyncDiffFieldChange,
+  SyncDiffRemovedItem,
+  SyncDiffResult,
   SyncSourceScope,
+  ValidatedCombination,
   ValidatedRegistryPayload,
+  ValidatedSkillNode,
+  ValidatedTechStack,
 } from './cms.types.js';
 import { DriveKnowledgeSyncService } from './drive-knowledge-sync.service.js';
 import { GoogleWorkspaceConnector } from './google-workspace.connector.js';
@@ -30,6 +40,7 @@ export interface SyncExecutionOptions extends CmsSourceOverrides {
   triggeredById?: string;
   dryRun?: boolean;
   source?: SyncSourceScope;
+  existingSyncLogId?: string;
 }
 
 export interface SyncExecutionResult {
@@ -39,12 +50,19 @@ export interface SyncExecutionResult {
   durationMs: number;
   dryRun: boolean;
   driveStats?: DriveSyncStats;
+  diff?: SyncDiffResult;
 }
 
 export interface AsyncSyncResult {
   queued: boolean;
   jobId: string;
   queue: string;
+}
+
+export interface BackgroundSyncAcceptedResult {
+  syncLogId: string;
+  status: SyncStatus;
+  dryRun: false;
 }
 
 @Injectable()
@@ -127,6 +145,76 @@ export class CmsSyncService implements OnModuleInit {
     }
   }
 
+  async startBackgroundLiveSync(
+    options: Omit<SyncExecutionOptions, 'dryRun' | 'existingSyncLogId'> = {},
+  ): Promise<BackgroundSyncAcceptedResult> {
+    const sourceScope: SyncSourceScope = options.source ?? 'all';
+    const syncSource =
+      sourceScope === 'drive' ? SyncSource.GOOGLE_DRIVE : SyncSource.GOOGLE_SHEETS;
+
+    const syncLog = await this.prisma.syncLog.create({
+      data: {
+        source: syncSource,
+        status: SyncStatus.RUNNING,
+        triggeredById: options.triggeredById ?? null,
+        recordsProcessed: 0,
+      },
+    });
+
+    void this.executeLiveSyncInBackground(syncLog.id, options);
+
+    return {
+      syncLogId: syncLog.id,
+      status: SyncStatus.RUNNING,
+      dryRun: false,
+    };
+  }
+
+  async executeLiveSyncInBackground(
+    syncLogId: string,
+    options: Omit<SyncExecutionOptions, 'dryRun' | 'existingSyncLogId'> = {},
+  ): Promise<void> {
+    const startedAt = performance.now();
+    try {
+      await this.syncAll({
+        ...options,
+        dryRun: false,
+        existingSyncLogId: syncLogId,
+      });
+    } catch (error) {
+      const durationMs = Math.max(1, Math.round(performance.now() - startedAt));
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(`Background CMS sync (${syncLogId}) failed: ${message}`);
+
+      try {
+        const current = await this.prisma.syncLog.findUnique({
+          where: { id: syncLogId },
+          select: { status: true },
+        });
+        if (current && current.status === SyncStatus.RUNNING) {
+          const errorDetailsJson: Prisma.InputJsonValue =
+            error instanceof CmsValidationException
+              ? (error.errors as unknown as Prisma.InputJsonValue)
+              : ({ message });
+          await this.prisma.syncLog.update({
+            where: { id: syncLogId },
+            data: {
+              status: SyncStatus.FAILED,
+              errorDetailsJson,
+              durationMs,
+            },
+          });
+        }
+      } catch (updateError) {
+        this.logger.error(
+          `Failed to mark background SyncLog (${syncLogId}) as FAILED: ${
+            updateError instanceof Error ? updateError.message : String(updateError)
+          }`,
+        );
+      }
+    }
+  }
+
   async syncAll(options: SyncExecutionOptions = {}): Promise<SyncExecutionResult> {
     const startedAt = performance.now();
     const dryRun = Boolean(options.dryRun);
@@ -136,184 +224,240 @@ export class CmsSyncService implements OnModuleInit {
       return this.syncDriveOnly(options, startedAt);
     }
 
-    const extraction = await this.connector.fetchAll({
-      frameworkSheetId: options.frameworkSheetId,
-      knowledgeFolderId: options.knowledgeFolderId,
-      progLangFolderId: options.progLangFolderId,
-    });
-
-    let payload: ValidatedRegistryPayload;
     try {
-      payload = this.validator.validateAndNormalize(extraction);
-    } catch (error) {
-      if (error instanceof CmsValidationException) {
-        const durationMs = Math.max(1, Math.round(performance.now() - startedAt));
-        if (!dryRun) {
-          await this.recordFailedSyncLog(options.triggeredById, error, durationMs);
+      const extraction = await this.connector.fetchAll({
+        frameworkSheetId: options.frameworkSheetId,
+        knowledgeFolderId: options.knowledgeFolderId,
+        progLangFolderId: options.progLangFolderId,
+      });
+
+      let payload: ValidatedRegistryPayload;
+      try {
+        payload = this.validator.validateAndNormalize(extraction);
+      } catch (error) {
+        if (error instanceof CmsValidationException) {
+          const durationMs = Math.max(1, Math.round(performance.now() - startedAt));
+          if (!dryRun) {
+            await this.recordFailedSyncLog(
+              options.triggeredById,
+              error,
+              durationMs,
+              SyncSource.GOOGLE_SHEETS,
+              options.existingSyncLogId,
+            );
+          }
         }
+        throw error;
       }
-      throw error;
-    }
 
-    if (source === 'sheets') {
-      payload = { ...payload, skillsTree: [] };
-    }
+      if (source === 'sheets') {
+        payload = { ...payload, skillsTree: [] };
+      }
 
-    const versionHash = this.computeVersionHash(payload);
-    const recordsProcessed =
-      payload.techStacks.length + payload.combinations.length + payload.skillsTree.length;
+      const versionHash = this.computeVersionHash(payload);
+      const recordsProcessed =
+        payload.techStacks.length + payload.combinations.length + payload.skillsTree.length;
+      const diff = await this.computeSyncDiff(payload, source);
 
-    if (dryRun) {
-      const driveStats =
-        source === 'all' && this.driveKnowledgeSyncService
-          ? await this.driveKnowledgeSyncService.syncDriveNodes(payload.skillsTree, {
-              triggeredById: options.triggeredById,
-              dryRun: true,
-              recordSyncLog: false,
-            })
-          : undefined;
-      return {
-        versionHash,
-        snapshotId: null,
-        recordsProcessed,
-        durationMs: Math.max(1, Math.round(performance.now() - startedAt)),
-        dryRun: true,
-        ...(driveStats ? { driveStats } : {}),
-      };
-    }
-
-    const { snapshotId, approvedTemplates } = await this.prisma.$transaction(async (tx) => {
-      await tx.registrySnapshot.updateMany({
-        where: { isActive: true },
-        data: { isActive: false },
-      });
-
-      const rawPayloadJson = payload as unknown as Prisma.InputJsonValue;
-      const snapshot = await tx.registrySnapshot.upsert({
-        where: { versionHash },
-        create: {
+      if (dryRun) {
+        const driveStats =
+          source === 'all' && this.driveKnowledgeSyncService
+            ? await this.driveKnowledgeSyncService.syncDriveNodes(payload.skillsTree, {
+                triggeredById: options.triggeredById,
+                dryRun: true,
+                recordSyncLog: false,
+              })
+            : undefined;
+        return {
           versionHash,
-          rawPayloadJson,
-          isActive: true,
-          syncedById: options.triggeredById ?? null,
-        },
-        update: {
-          rawPayloadJson,
-          isActive: true,
-          syncedById: options.triggeredById ?? null,
-        },
-      });
-
-      const activeSlugs: string[] = [];
-      for (const stack of payload.techStacks) {
-        activeSlugs.push(stack.slug);
-        await tx.techStack.upsert({
-          where: { slug: stack.slug },
-          create: {
-            slug: stack.slug,
-            layer: stack.layer,
-            name: stack.name,
-            language: stack.language,
-            repoUrl: stack.repoUrl,
-            defaultPort: stack.defaultPort,
-            byColor: stack.byColor,
-            archType: stack.archType,
-            scaleTags: stack.scaleTags,
-            ratingScore: stack.ratingScore,
-            status: TemplateStatus.APPROVED,
-            isActive: true,
-          },
-          update: {
-            layer: stack.layer,
-            name: stack.name,
-            language: stack.language,
-            repoUrl: stack.repoUrl,
-            defaultPort: stack.defaultPort,
-            byColor: stack.byColor,
-            archType: stack.archType,
-            scaleTags: stack.scaleTags,
-            ratingScore: stack.ratingScore,
-            isActive: true,
-          },
-        });
+          snapshotId: null,
+          recordsProcessed,
+          durationMs: Math.max(1, Math.round(performance.now() - startedAt)),
+          dryRun: true,
+          diff,
+          ...(driveStats ? { driveStats } : {}),
+        };
       }
 
-      if (activeSlugs.length > 0) {
-        await tx.techStack.updateMany({
-          where: {
-            slug: { notIn: activeSlugs },
-            isActive: true,
-          },
-          data: { isActive: false },
-        });
-      }
+      const { snapshotId, approvedTemplates } = await this.prisma.$transaction(
+        async (tx) => {
+          await tx.registrySnapshot.updateMany({
+            where: { isActive: true },
+            data: { isActive: false },
+          });
 
-      if (source === 'all' && !this.driveKnowledgeSyncService) {
-        for (const node of payload.skillsTree) {
-          await tx.skillNode.upsert({
-            where: { slug: node.slug },
+          const rawPayloadJson = payload as unknown as Prisma.InputJsonValue;
+          const snapshot = await tx.registrySnapshot.upsert({
+            where: { versionHash },
             create: {
-              slug: node.slug,
-              pillar: node.pillar,
-              category: node.category,
-              title: node.title,
-              byColor: node.byColor,
-              sourcePath: node.sourcePath,
-              contentMd: node.contentMd,
-              sortOrder: node.sortOrder,
+              versionHash,
+              rawPayloadJson,
+              isActive: true,
+              syncedById: options.triggeredById ?? null,
             },
             update: {
-              pillar: node.pillar,
-              category: node.category,
-              title: node.title,
-              byColor: node.byColor,
-              sourcePath: node.sourcePath,
-              contentMd: node.contentMd,
-              sortOrder: node.sortOrder,
+              rawPayloadJson,
+              isActive: true,
+              syncedById: options.triggeredById ?? null,
             },
           });
-        }
+
+          const activeSlugs = payload.techStacks.map((stack) => stack.slug);
+          const STACK_CHUNK_SIZE = 20;
+          for (let i = 0; i < payload.techStacks.length; i += STACK_CHUNK_SIZE) {
+            const chunk = payload.techStacks.slice(i, i + STACK_CHUNK_SIZE);
+            await Promise.all(
+              chunk.map((stack) =>
+                tx.techStack.upsert({
+                  where: { slug: stack.slug },
+                  create: {
+                    slug: stack.slug,
+                    layer: stack.layer,
+                    name: stack.name,
+                    language: stack.language,
+                    repoUrl: stack.repoUrl,
+                    defaultPort: stack.defaultPort,
+                    byColor: stack.byColor,
+                    archType: stack.archType,
+                    scaleTags: stack.scaleTags,
+                    ratingScore: stack.ratingScore,
+                    status: TemplateStatus.APPROVED,
+                    isActive: true,
+                  },
+                  update: {
+                    layer: stack.layer,
+                    name: stack.name,
+                    language: stack.language,
+                    repoUrl: stack.repoUrl,
+                    defaultPort: stack.defaultPort,
+                    byColor: stack.byColor,
+                    archType: stack.archType,
+                    scaleTags: stack.scaleTags,
+                    ratingScore: stack.ratingScore,
+                    isActive: true,
+                  },
+                }),
+              ),
+            );
+          }
+
+          if (activeSlugs.length > 0) {
+            await tx.techStack.updateMany({
+              where: {
+                slug: { notIn: activeSlugs },
+                isActive: true,
+              },
+              data: { isActive: false },
+            });
+          }
+
+          if (source === 'all' && !this.driveKnowledgeSyncService) {
+            for (let i = 0; i < payload.skillsTree.length; i += STACK_CHUNK_SIZE) {
+              const chunk = payload.skillsTree.slice(i, i + STACK_CHUNK_SIZE);
+              await Promise.all(
+                chunk.map((node) =>
+                  tx.skillNode.upsert({
+                    where: { slug: node.slug },
+                    create: {
+                      slug: node.slug,
+                      pillar: node.pillar,
+                      category: node.category,
+                      title: node.title,
+                      byColor: node.byColor,
+                      sourcePath: node.sourcePath,
+                      contentMd: node.contentMd,
+                      sortOrder: node.sortOrder,
+                    },
+                    update: {
+                      pillar: node.pillar,
+                      category: node.category,
+                      title: node.title,
+                      byColor: node.byColor,
+                      sourcePath: node.sourcePath,
+                      contentMd: node.contentMd,
+                      sortOrder: node.sortOrder,
+                    },
+                  }),
+                ),
+              );
+            }
+          }
+
+          const templates = await tx.techStack.findMany({
+            where: { isActive: true, status: TemplateStatus.APPROVED },
+            orderBy: [{ layer: 'asc' }, { ratingScore: 'desc' }],
+          });
+
+          const txDurationMs = Math.max(1, Math.round(performance.now() - startedAt));
+          if (options.existingSyncLogId) {
+            await tx.syncLog.update({
+              where: { id: options.existingSyncLogId },
+              data: {
+                status: SyncStatus.SUCCESS,
+                snapshotId: snapshot.id,
+                recordsProcessed,
+                durationMs: txDurationMs,
+              },
+            });
+          } else {
+            await tx.syncLog.create({
+              data: {
+                source: SyncSource.GOOGLE_SHEETS,
+                status: SyncStatus.SUCCESS,
+                triggeredById: options.triggeredById ?? null,
+                snapshotId: snapshot.id,
+                recordsProcessed,
+                durationMs: txDurationMs,
+              },
+            });
+          }
+
+          return { snapshotId: snapshot.id, approvedTemplates: templates };
+        },
+        { maxWait: 20000, timeout: 120000 },
+      );
+
+      await this.warmRedisCaches(versionHash, snapshotId, payload, approvedTemplates);
+
+      let driveStats: DriveSyncStats | undefined;
+      if (source === 'all' && this.driveKnowledgeSyncService) {
+        driveStats = await this.driveKnowledgeSyncService.syncDriveNodes(payload.skillsTree, {
+          triggeredById: options.triggeredById,
+          dryRun: false,
+          recordSyncLog: true,
+        });
       }
 
-      const templates = await tx.techStack.findMany({
-        where: { isActive: true, status: TemplateStatus.APPROVED },
-        orderBy: [{ layer: 'asc' }, { ratingScore: 'desc' }],
-      });
-
-      const txDurationMs = Math.max(1, Math.round(performance.now() - startedAt));
-      await tx.syncLog.create({
-        data: {
-          source: SyncSource.GOOGLE_SHEETS,
-          status: SyncStatus.SUCCESS,
-          triggeredById: options.triggeredById ?? null,
-          snapshotId: snapshot.id,
-          recordsProcessed,
-          durationMs: txDurationMs,
-        },
-      });
-
-      return { snapshotId: snapshot.id, approvedTemplates: templates };
-    });
-
-    await this.warmRedisCaches(versionHash, snapshotId, payload, approvedTemplates);
-
-    let driveStats: DriveSyncStats | undefined;
-    if (source === 'all' && this.driveKnowledgeSyncService) {
-      driveStats = await this.driveKnowledgeSyncService.syncDriveNodes(payload.skillsTree, {
-        triggeredById: options.triggeredById,
+      return {
+        versionHash,
+        snapshotId,
+        recordsProcessed,
+        durationMs: Math.max(1, Math.round(performance.now() - startedAt)),
         dryRun: false,
-        recordSyncLog: true,
-      });
+        diff,
+        ...(driveStats ? { driveStats } : {}),
+      };
+    } catch (error) {
+      if (error instanceof CmsValidationException) {
+        throw error;
+      }
+      const durationMs = Math.max(1, Math.round(performance.now() - startedAt));
+      if (!dryRun) {
+        await this.recordUnexpectedFailedSyncLog(
+          options.triggeredById,
+          error,
+          durationMs,
+          SyncSource.GOOGLE_SHEETS,
+          options.existingSyncLogId,
+        );
+      }
+      if (error instanceof HttpException) {
+        throw error;
+      }
+      const reason = error instanceof Error ? error.message : String(error);
+      this.logger.error(`CMS sync failed unexpectedly: ${reason}`);
+      throw new BadGatewayException(`Đồng bộ CMS thất bại: ${reason}`);
     }
-
-    return {
-      versionHash,
-      snapshotId,
-      recordsProcessed,
-      durationMs: Math.max(1, Math.round(performance.now() - startedAt)),
-      dryRun: false,
-      ...(driveStats ? { driveStats } : {}),
-    };
   }
 
   private async syncDriveOnly(
@@ -321,41 +465,95 @@ export class CmsSyncService implements OnModuleInit {
     startedAt: number,
   ): Promise<SyncExecutionResult> {
     const dryRun = Boolean(options.dryRun);
-    const driveExtraction = await this.connector.fetchDriveOnly({
-      knowledgeFolderId: options.knowledgeFolderId,
-      progLangFolderId: options.progLangFolderId,
-    });
-
-    let validatedNodes;
     try {
-      validatedNodes = this.validator.validateDriveSkillNodes(driveExtraction.skillNodes);
+      const driveExtraction = await this.connector.fetchDriveOnly({
+        knowledgeFolderId: options.knowledgeFolderId,
+        progLangFolderId: options.progLangFolderId,
+      });
+
+      let validatedNodes: ValidatedSkillNode[];
+      try {
+        validatedNodes = this.validator.validateDriveSkillNodes(driveExtraction.skillNodes);
+      } catch (error) {
+        if (error instanceof CmsValidationException) {
+          const durationMs = Math.max(1, Math.round(performance.now() - startedAt));
+          if (!dryRun) {
+            await this.recordFailedSyncLog(
+              options.triggeredById,
+              error,
+              durationMs,
+              SyncSource.GOOGLE_DRIVE,
+              options.existingSyncLogId,
+            );
+          }
+        }
+        throw error;
+      }
+
+      const versionHash = createHash('sha256').update(JSON.stringify(validatedNodes)).digest('hex');
+      const diff = await this.computeSyncDiff(
+        {
+          version: 'drive-only',
+          generatedAt: new Date().toISOString(),
+          techStacks: [],
+          combinations: [],
+          note: { colors: [], terms: [] },
+          tutorial: [],
+          calculator: [],
+          skillsTree: validatedNodes,
+        },
+        'drive',
+      );
+      const driveStats = this.driveKnowledgeSyncService
+        ? await this.driveKnowledgeSyncService.syncDriveNodes(validatedNodes, {
+            triggeredById: options.triggeredById,
+            dryRun,
+            recordSyncLog: !dryRun && !options.existingSyncLogId,
+          })
+        : undefined;
+
+      if (!dryRun && options.existingSyncLogId) {
+        const finalDurationMs = Math.max(1, Math.round(performance.now() - startedAt));
+        await this.prisma.syncLog.update({
+          where: { id: options.existingSyncLogId },
+          data: {
+            status: SyncStatus.SUCCESS,
+            recordsProcessed: validatedNodes.length,
+            durationMs: finalDurationMs,
+          },
+        });
+      }
+
+      return {
+        versionHash,
+        snapshotId: null,
+        recordsProcessed: validatedNodes.length,
+        durationMs: Math.max(1, Math.round(performance.now() - startedAt)),
+        dryRun,
+        diff,
+        ...(driveStats ? { driveStats } : {}),
+      };
     } catch (error) {
       if (error instanceof CmsValidationException) {
-        const durationMs = Math.max(1, Math.round(performance.now() - startedAt));
-        if (!dryRun) {
-          await this.recordFailedSyncLog(options.triggeredById, error, durationMs, SyncSource.GOOGLE_DRIVE);
-        }
+        throw error;
       }
-      throw error;
+      const durationMs = Math.max(1, Math.round(performance.now() - startedAt));
+      if (!dryRun) {
+        await this.recordUnexpectedFailedSyncLog(
+          options.triggeredById,
+          error,
+          durationMs,
+          SyncSource.GOOGLE_DRIVE,
+          options.existingSyncLogId,
+        );
+      }
+      if (error instanceof HttpException) {
+        throw error;
+      }
+      const reason = error instanceof Error ? error.message : String(error);
+      this.logger.error(`Drive sync failed unexpectedly: ${reason}`);
+      throw new BadGatewayException(`Đồng bộ Google Drive thất bại: ${reason}`);
     }
-
-    const versionHash = createHash('sha256').update(JSON.stringify(validatedNodes)).digest('hex');
-    const driveStats = this.driveKnowledgeSyncService
-      ? await this.driveKnowledgeSyncService.syncDriveNodes(validatedNodes, {
-          triggeredById: options.triggeredById,
-          dryRun,
-          recordSyncLog: !dryRun,
-        })
-      : undefined;
-
-    return {
-      versionHash,
-      snapshotId: null,
-      recordsProcessed: validatedNodes.length,
-      durationMs: Math.max(1, Math.round(performance.now() - startedAt)),
-      dryRun,
-      ...(driveStats ? { driveStats } : {}),
-    };
   }
 
   async getSyncLogs(query: {
@@ -424,7 +622,287 @@ export class CmsSyncService implements OnModuleInit {
       throw new NotFoundException(`Sync log "${id}" not found`);
     }
 
-    return log;
+    return {
+      ...log,
+      versionHash: log.snapshot?.versionHash ?? null,
+      finishedAt:
+        log.status === SyncStatus.RUNNING
+          ? null
+          : new Date(log.createdAt.getTime() + (log.durationMs ?? 0)).toISOString(),
+    };
+  }
+
+  private async computeSyncDiff(
+    payload: ValidatedRegistryPayload,
+    source: SyncSourceScope,
+  ): Promise<SyncDiffResult> {
+    const added: SyncDiffAddedItem[] = [];
+    const changed: SyncDiffChangedItem[] = [];
+    const removed: SyncDiffRemovedItem[] = [];
+    let unchangedCount = 0;
+
+    const [existingStacks, existingSkillNodes, activeSnapshot] = await Promise.all([
+      source !== 'drive' && typeof this.prisma.techStack?.findMany === 'function'
+        ? this.prisma.techStack.findMany({ where: { isActive: true } })
+        : Promise.resolve([]),
+      source !== 'sheets' && typeof this.prisma.skillNode?.findMany === 'function'
+        ? this.prisma.skillNode.findMany()
+        : Promise.resolve([]),
+      source !== 'drive' && typeof this.prisma.registrySnapshot?.findFirst === 'function'
+        ? this.prisma.registrySnapshot.findFirst({
+            where: { isActive: true },
+            orderBy: { createdAt: 'desc' },
+            select: { rawPayloadJson: true },
+          })
+        : Promise.resolve(null),
+    ]);
+
+    if (source !== 'drive') {
+      const existingStackMap = new Map(existingStacks.map((s) => [s.slug, s]));
+      const incomingStackSlugs = new Set<string>();
+
+      for (const stack of payload.techStacks) {
+        incomingStackSlugs.add(stack.slug);
+        const existing = existingStackMap.get(stack.slug);
+        if (!existing) {
+          added.push({
+            entityType: 'TechStack',
+            slug: stack.slug,
+            name: stack.name,
+            layer: stack.layer,
+          });
+          continue;
+        }
+
+        const changes = this.diffTechStackFields(existing, stack);
+        if (changes.length > 0) {
+          changed.push({
+            entityType: 'TechStack',
+            slug: stack.slug,
+            name: stack.name,
+            layer: stack.layer,
+            changes,
+          });
+        } else {
+          unchangedCount += 1;
+        }
+      }
+
+      for (const existing of existingStacks) {
+        if (!incomingStackSlugs.has(existing.slug)) {
+          removed.push({
+            entityType: 'TechStack',
+            slug: existing.slug,
+            name: existing.name,
+            layer: existing.layer,
+          });
+        }
+      }
+
+      const rawJson = activeSnapshot?.rawPayloadJson as
+        | { combinations?: ValidatedCombination[] }
+        | null
+        | undefined;
+      const existingCombinations = Array.isArray(rawJson?.combinations)
+        ? rawJson.combinations
+        : [];
+      const existingComboMap = new Map(existingCombinations.map((c) => [c.slug, c]));
+      const incomingComboSlugs = new Set<string>();
+
+      for (const combo of payload.combinations) {
+        incomingComboSlugs.add(combo.slug);
+        const existing = existingComboMap.get(combo.slug);
+        if (!existing) {
+          added.push({
+            entityType: 'Combination',
+            slug: combo.slug,
+            name: combo.name,
+            layer: combo.field,
+          });
+          continue;
+        }
+
+        const changes = this.diffCombinationFields(existing, combo);
+        if (changes.length > 0) {
+          changed.push({
+            entityType: 'Combination',
+            slug: combo.slug,
+            name: combo.name,
+            layer: combo.field,
+            changes,
+          });
+        } else {
+          unchangedCount += 1;
+        }
+      }
+
+      for (const existing of existingCombinations) {
+        if (!incomingComboSlugs.has(existing.slug)) {
+          removed.push({
+            entityType: 'Combination',
+            slug: existing.slug,
+            name: existing.name,
+            layer: existing.field,
+          });
+        }
+      }
+    }
+
+    if (source !== 'sheets') {
+      const existingNodeMap = new Map(existingSkillNodes.map((n) => [n.slug, n]));
+      const incomingNodeSlugs = new Set<string>();
+
+      for (const node of payload.skillsTree) {
+        incomingNodeSlugs.add(node.slug);
+        const existing = existingNodeMap.get(node.slug);
+        if (!existing) {
+          added.push({
+            entityType: 'SkillNode',
+            slug: node.slug,
+            name: node.title,
+            layer: node.pillar,
+          });
+          continue;
+        }
+
+        const changes = this.diffSkillNodeFields(existing, node);
+        if (changes.length > 0) {
+          changed.push({
+            entityType: 'SkillNode',
+            slug: node.slug,
+            name: node.title,
+            layer: node.pillar,
+            changes,
+          });
+        } else {
+          unchangedCount += 1;
+        }
+      }
+
+      for (const existing of existingSkillNodes) {
+        if (!incomingNodeSlugs.has(existing.slug)) {
+          removed.push({
+            entityType: 'SkillNode',
+            slug: existing.slug,
+            name: existing.title,
+            layer: existing.pillar,
+          });
+        }
+      }
+    }
+
+    return {
+      summary: {
+        addedCount: added.length,
+        changedCount: changed.length,
+        removedCount: removed.length,
+        unchangedCount,
+      },
+      added,
+      changed,
+      removed,
+    };
+  }
+
+  private diffTechStackFields(
+    existing: {
+      layer: string;
+      name: string;
+      language: string | null;
+      repoUrl: string | null;
+      defaultPort: number | null;
+      byColor: string | null;
+      archType: string | null;
+      scaleTags: string[];
+      ratingScore: number;
+    },
+    incoming: ValidatedTechStack,
+  ): SyncDiffFieldChange[] {
+    const changes: SyncDiffFieldChange[] = [];
+    const pairs: Array<[string, unknown, unknown]> = [
+      ['layer', existing.layer, incoming.layer],
+      ['name', existing.name, incoming.name],
+      ['language', existing.language ?? null, incoming.language ?? null],
+      ['repoUrl', existing.repoUrl ?? null, incoming.repoUrl ?? null],
+      ['defaultPort', existing.defaultPort ?? null, incoming.defaultPort ?? null],
+      ['byColor', existing.byColor ?? null, incoming.byColor ?? null],
+      ['archType', existing.archType ?? null, incoming.archType ?? null],
+      ['ratingScore', existing.ratingScore, incoming.ratingScore],
+    ];
+    for (const [field, oldValue, newValue] of pairs) {
+      if (oldValue !== newValue) {
+        changes.push({ field, oldValue, newValue });
+      }
+    }
+    const oldTags = [...existing.scaleTags].sort().join(',');
+    const newTags = [...incoming.scaleTags].sort().join(',');
+    if (oldTags !== newTags) {
+      changes.push({
+        field: 'scaleTags',
+        oldValue: existing.scaleTags,
+        newValue: incoming.scaleTags,
+      });
+    }
+    return changes;
+  }
+
+  private diffCombinationFields(
+    existing: ValidatedCombination,
+    incoming: ValidatedCombination,
+  ): SyncDiffFieldChange[] {
+    const changes: SyncDiffFieldChange[] = [];
+    const pairs: Array<[string, unknown, unknown]> = [
+      ['field', existing.field, incoming.field],
+      ['name', existing.name, incoming.name],
+      ['explain', existing.explain ?? null, incoming.explain ?? null],
+      ['formula', existing.formula ?? null, incoming.formula ?? null],
+      ['scale', existing.scale ?? null, incoming.scale ?? null],
+      ['startUp', existing.startUp ?? null, incoming.startUp ?? null],
+      ['damh', existing.damh ?? null, incoming.damh ?? null],
+      ['datn', existing.datn ?? null, incoming.datn ?? null],
+    ];
+    for (const [field, oldValue, newValue] of pairs) {
+      if (oldValue !== newValue) {
+        changes.push({ field, oldValue, newValue });
+      }
+    }
+    return changes;
+  }
+
+  private diffSkillNodeFields(
+    existing: {
+      pillar: string;
+      category: string;
+      title: string;
+      byColor: string | null;
+      sourcePath: string | null;
+      contentMd: string;
+      sortOrder: number;
+    },
+    incoming: ValidatedSkillNode,
+  ): SyncDiffFieldChange[] {
+    const changes: SyncDiffFieldChange[] = [];
+    const pairs: Array<[string, unknown, unknown]> = [
+      ['pillar', existing.pillar, incoming.pillar],
+      ['category', existing.category, incoming.category],
+      ['title', existing.title, incoming.title],
+      ['byColor', existing.byColor ?? null, incoming.byColor ?? null],
+      ['sourcePath', existing.sourcePath ?? null, incoming.sourcePath ?? null],
+      ['sortOrder', existing.sortOrder, incoming.sortOrder],
+    ];
+    for (const [field, oldValue, newValue] of pairs) {
+      if (oldValue !== newValue) {
+        changes.push({ field, oldValue, newValue });
+      }
+    }
+    if (existing.contentMd !== incoming.contentMd) {
+      changes.push({
+        field: 'contentMd',
+        oldValue: `${existing.contentMd.length} chars`,
+        newValue: `${incoming.contentMd.length} chars`,
+      });
+    }
+    return changes;
   }
 
   private computeVersionHash(payload: ValidatedRegistryPayload): string {
@@ -440,23 +918,90 @@ export class CmsSyncService implements OnModuleInit {
     return createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
   }
 
+  private async recordUnexpectedFailedSyncLog(
+    triggeredById: string | undefined,
+    error: unknown,
+    durationMs: number,
+    source: SyncSource,
+    existingSyncLogId?: string,
+  ): Promise<void> {
+    if (
+      typeof this.prisma.syncLog?.create !== 'function' &&
+      typeof this.prisma.syncLog?.update !== 'function'
+    ) {
+      return;
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    const code =
+      error && typeof error === 'object' && 'code' in error
+        ? String((error as { code?: unknown }).code)
+        : undefined;
+    const errorDetailsJson = {
+      message,
+      ...(code ? { code } : {}),
+    };
+    try {
+      if (existingSyncLogId && typeof this.prisma.syncLog?.update === 'function') {
+        await this.prisma.syncLog.update({
+          where: { id: existingSyncLogId },
+          data: {
+            status: SyncStatus.FAILED,
+            recordsProcessed: 0,
+            errorDetailsJson,
+            durationMs,
+          },
+        });
+      } else {
+        await this.prisma.syncLog.create({
+          data: {
+            source,
+            status: SyncStatus.FAILED,
+            triggeredById: triggeredById ?? null,
+            recordsProcessed: 0,
+            errorDetailsJson,
+            durationMs,
+          },
+        });
+      }
+    } catch (logError) {
+      this.logger.error(
+        `Failed to persist unexpected SyncLog error record: ${
+          logError instanceof Error ? logError.message : String(logError)
+        }`,
+      );
+    }
+  }
+
   private async recordFailedSyncLog(
     triggeredById: string | undefined,
     error: CmsValidationException,
     durationMs: number,
     source: SyncSource = SyncSource.GOOGLE_SHEETS,
+    existingSyncLogId?: string,
   ): Promise<void> {
     try {
-      await this.prisma.syncLog.create({
-        data: {
-          source,
-          status: SyncStatus.FAILED,
-          triggeredById: triggeredById ?? null,
-          recordsProcessed: 0,
-          errorDetailsJson: error.errors as unknown as Prisma.InputJsonValue,
-          durationMs,
-        },
-      });
+      if (existingSyncLogId && typeof this.prisma.syncLog?.update === 'function') {
+        await this.prisma.syncLog.update({
+          where: { id: existingSyncLogId },
+          data: {
+            status: SyncStatus.FAILED,
+            recordsProcessed: 0,
+            errorDetailsJson: error.errors as unknown as Prisma.InputJsonValue,
+            durationMs,
+          },
+        });
+      } else {
+        await this.prisma.syncLog.create({
+          data: {
+            source,
+            status: SyncStatus.FAILED,
+            triggeredById: triggeredById ?? null,
+            recordsProcessed: 0,
+            errorDetailsJson: error.errors as unknown as Prisma.InputJsonValue,
+            durationMs,
+          },
+        });
+      }
     } catch (logError) {
       this.logger.error(
         `Failed to persist SyncLog error record: ${

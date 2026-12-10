@@ -6,11 +6,15 @@ import { ApiError } from "@/lib/api-client";
 import type { AdminDashboardStats } from "@/types/admin";
 
 const mockFetchAdminStats = vi.fn();
+const mockFetchAdminSyncLogById = vi.fn();
 const mockTriggerAdminSync = vi.fn();
+const mockTriggerAdminTelemetrySync = vi.fn();
 
 vi.mock("@/lib/admin-api", () => ({
   fetchAdminStats: () => mockFetchAdminStats(),
+  fetchAdminSyncLogById: (id: string) => mockFetchAdminSyncLogById(id),
   triggerAdminSync: (payload: unknown) => mockTriggerAdminSync(payload),
+  triggerAdminTelemetrySync: () => mockTriggerAdminTelemetrySync(),
 }));
 
 const SAMPLE_STATS: AdminDashboardStats = {
@@ -36,15 +40,56 @@ describe("SCR-07 Admin Dashboard & 1-Way CMS Sync (/admin)", () => {
     vi.clearAllMocks();
   });
 
-  it("renders dashboard stats and triggers dry run sync", async () => {
+  it("opens Diff Preview modal on Sync Now (dryRun first) and only commits dryRun: false on Confirm", async () => {
     mockFetchAdminStats.mockResolvedValue(SAMPLE_STATS);
-    mockTriggerAdminSync.mockResolvedValue({
-      versionHash: "dry-hash-999",
-      snapshotId: null,
-      recordsProcessed: 30,
-      durationMs: 180,
-      dryRun: true,
-    });
+    mockTriggerAdminSync
+      .mockResolvedValueOnce({
+        versionHash: "dry-hash-999",
+        snapshotId: null,
+        recordsProcessed: 30,
+        durationMs: 180,
+        dryRun: true,
+        diff: {
+          summary: {
+            addedCount: 1,
+            changedCount: 1,
+            removedCount: 1,
+            unchangedCount: 5,
+          },
+          added: [
+            {
+              entityType: "TechStack",
+              slug: "server-nestjs",
+              name: "NestJS",
+              layer: "Server",
+            },
+          ],
+          changed: [
+            {
+              entityType: "TechStack",
+              slug: "web-nextjs",
+              name: "Next.js",
+              layer: "Web",
+              changes: [{ field: "archType", oldValue: "CSR", newValue: "SSR" }],
+            },
+          ],
+          removed: [
+            {
+              entityType: "TechStack",
+              slug: "legacy-express",
+              name: "Express",
+              layer: "Server",
+            },
+          ],
+        },
+      })
+      .mockResolvedValueOnce({
+        versionHash: "live-hash-1000",
+        snapshotId: "snap-1000",
+        recordsProcessed: 30,
+        durationMs: 250,
+        dryRun: false,
+      });
 
     render(<AdminDashboardPage />);
 
@@ -54,24 +99,58 @@ describe("SCR-07 Admin Dashboard & 1-Way CMS Sync (/admin)", () => {
     });
 
     fireEvent.click(
-      screen.getByRole("button", { name: ADMIN_COPY.dashboard.sync.dryRunButton })
+      screen.getByRole("button", { name: ADMIN_COPY.dashboard.sync.syncNowButton })
     );
 
     await waitFor(() => {
+      expect(mockTriggerAdminSync).toHaveBeenCalledTimes(1);
       expect(mockTriggerAdminSync).toHaveBeenCalledWith({
         source: "all",
         dryRun: true,
       });
     });
 
+    // Modal opens with Adding tab active by default
     await waitFor(() => {
       expect(
-        screen.getByText(ADMIN_COPY.dashboard.sync.dryRunSuccessTitle)
+        screen.getByText(ADMIN_COPY.dashboard.sync.diffModal.title)
       ).toBeInTheDocument();
     });
-  });
+    expect(screen.getByText("NestJS")).toBeInTheDocument();
 
-  it("renders 422 validation error table with sheetTab, rowNumber, and field", async () => {
+    // Switch to Changing tab
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /Changing/,
+      })
+    );
+    expect(screen.getByText("Next.js")).toBeInTheDocument();
+
+    // Switch to Removing tab
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /Removing/,
+      })
+    );
+    expect(screen.getByText("Express")).toBeInTheDocument();
+
+    // Confirm Sync triggers dryRun: false
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: ADMIN_COPY.dashboard.sync.diffModal.confirmButton,
+      })
+    );
+
+    await waitFor(() => {
+      expect(mockTriggerAdminSync).toHaveBeenCalledTimes(2);
+      expect(mockTriggerAdminSync).toHaveBeenNthCalledWith(2, {
+        source: "all",
+        dryRun: false,
+      });
+    });
+  }, 15000);
+
+  it("renders 422 validation error table in modal and disables Confirm button", async () => {
     mockFetchAdminStats.mockResolvedValue(SAMPLE_STATS);
     mockTriggerAdminSync.mockRejectedValue(
       new ApiError("CMS validation failed", 422, {
@@ -99,15 +178,106 @@ describe("SCR-07 Admin Dashboard & 1-Way CMS Sync (/admin)", () => {
 
     await waitFor(() => {
       expect(
-        screen.getByText(ADMIN_COPY.dashboard.sync.error422Title)
+        screen.getByText(ADMIN_COPY.dashboard.sync.diffModal.errorTitle)
       ).toBeInTheDocument();
     });
 
-    expect(screen.getByText("TechStack")).toBeInTheDocument();
-    expect(screen.getByText("14")).toBeInTheDocument();
-    expect(screen.getByText("defaultPort")).toBeInTheDocument();
+    expect(screen.getAllByText("TechStack").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("14").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("defaultPort").length).toBeGreaterThan(0);
     expect(
-      screen.getByText("Port 5432 is reserved for PostgreSQL")
-    ).toBeInTheDocument();
+      screen.getByRole("button", {
+        name: ADMIN_COPY.dashboard.sync.diffModal.confirmButton,
+      })
+    ).toBeDisabled();
   });
+
+  it("polls SyncLog until SUCCESS when Confirm Sync returns 202 syncLogId", async () => {
+    mockFetchAdminStats.mockResolvedValue(SAMPLE_STATS);
+    mockTriggerAdminSync
+      .mockResolvedValueOnce({
+        versionHash: "dry-hash-202",
+        snapshotId: null,
+        recordsProcessed: 10,
+        durationMs: 90,
+        dryRun: true,
+        diff: {
+          summary: {
+            addedCount: 1,
+            changedCount: 0,
+            removedCount: 0,
+            unchangedCount: 9,
+          },
+          added: [
+            {
+              entityType: "TechStack",
+              slug: "db-postgres",
+              name: "PostgreSQL",
+              layer: "Data",
+            },
+          ],
+          changed: [],
+          removed: [],
+        },
+      })
+      .mockResolvedValueOnce({
+        syncLogId: "log-202-uuid",
+        status: "RUNNING",
+        dryRun: false,
+      });
+
+    mockFetchAdminSyncLogById
+      .mockResolvedValueOnce({
+        id: "log-202-uuid",
+        source: "GOOGLE_SHEETS",
+        status: "RUNNING",
+        recordsProcessed: 0,
+        durationMs: null,
+        createdAt: "2026-12-11T00:00:00.000Z",
+      })
+      .mockResolvedValueOnce({
+        id: "log-202-uuid",
+        source: "GOOGLE_SHEETS",
+        status: "SUCCESS",
+        recordsProcessed: 10,
+        durationMs: 1200,
+        versionHash: "live-hash-202",
+        snapshot: {
+          id: "snap-202",
+          versionHash: "live-hash-202",
+          isActive: true,
+        },
+        createdAt: "2026-12-11T00:00:00.000Z",
+      });
+
+    render(<AdminDashboardPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText("12")).toBeInTheDocument();
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: ADMIN_COPY.dashboard.sync.syncNowButton })
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(ADMIN_COPY.dashboard.sync.diffModal.title)
+      ).toBeInTheDocument();
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: ADMIN_COPY.dashboard.sync.diffModal.confirmButton,
+      })
+    );
+
+    await waitFor(
+      () => {
+        expect(mockFetchAdminSyncLogById).toHaveBeenCalledWith("log-202-uuid");
+        expect(mockFetchAdminSyncLogById).toHaveBeenCalledTimes(2);
+      },
+      { timeout: 5000 }
+    );
+  }, 15000);
 });

@@ -112,4 +112,89 @@ describe("SCR-04 My Presets (/presets)", () => {
       screen.getByRole("button", { name: PRESETS_COPY.retryLabel })
     ).toBeInTheDocument();
   });
+
+  it("opens detail drawer with locked ports and edits preset via PUT", async () => {
+    const updatedPreset: PresetRecord = {
+      ...SAMPLE_PRESET,
+      title: "Updated Modular Stack",
+    };
+    mockFetchMyPresets.mockResolvedValue([SAMPLE_PRESET]);
+    mockUpdatePreset.mockResolvedValue(updatedPreset);
+
+    render(<PresetsPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText("SaaS EdTech Modular Stack")).toBeInTheDocument();
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: PRESETS_COPY.viewDetailsLabel })
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("dialog", { name: PRESETS_COPY.detailDrawer.title })
+      ).toBeInTheDocument();
+      expect(screen.getByText(":5000")).toBeInTheDocument();
+      expect(screen.getByText(":3000")).toBeInTheDocument();
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: PRESETS_COPY.detailDrawer.closeAriaLabel,
+      })
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: `${PRESETS_COPY.editLabel} SaaS EdTech Modular Stack`,
+      })
+    );
+
+    const titleInput = await screen.findByLabelText(
+      PRESETS_COPY.editModal.titleLabel
+    );
+    fireEvent.change(titleInput, { target: { value: "Updated Modular Stack" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: PRESETS_COPY.editModal.submitLabel })
+    );
+
+    await waitFor(() => {
+      expect(mockUpdatePreset).toHaveBeenCalledWith(
+        "preset-uuid-1",
+        expect.objectContaining({ title: "Updated Modular Stack" })
+      );
+      expect(screen.getByText("Updated Modular Stack")).toBeInTheDocument();
+    });
+  });
+
+  it("displays 422 validation error when updating preset fails", async () => {
+    mockFetchMyPresets.mockResolvedValue([SAMPLE_PRESET]);
+    mockUpdatePreset.mockRejectedValue(
+      new ApiError("Invalid stackSlug in selectedLayersJson", 422)
+    );
+
+    render(<PresetsPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText("SaaS EdTech Modular Stack")).toBeInTheDocument();
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: `${PRESETS_COPY.editLabel} SaaS EdTech Modular Stack`,
+      })
+    );
+
+    const submitBtn = await screen.findByRole("button", {
+      name: PRESETS_COPY.editModal.submitLabel,
+    });
+    fireEvent.click(submitBtn);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("Invalid stackSlug in selectedLayersJson")
+      ).toBeInTheDocument();
+    });
+  });
 });

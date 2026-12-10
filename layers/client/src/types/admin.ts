@@ -4,7 +4,7 @@ export type TemplateStatus = "APPROVED" | "PENDING_REVIEW" | "ARCHIVED";
 
 export type SyncSource = "GOOGLE_SHEETS" | "GOOGLE_DRIVE" | "GITHUB_TELEMETRY";
 
-export type SyncStatus = "SUCCESS" | "FAILED" | "ROLLED_BACK";
+export type SyncStatus = "RUNNING" | "SUCCESS" | "FAILED" | "ROLLED_BACK";
 
 export type SyncSourceScope = "all" | "sheets" | "drive";
 
@@ -34,6 +34,51 @@ export interface TriggerSyncRequest {
   progLangFolderId?: string;
 }
 
+export type SyncDiffEntityType = "TechStack" | "SkillNode" | "Combination";
+
+export interface SyncDiffFieldChange {
+  field: string;
+  oldValue: unknown;
+  newValue: unknown;
+}
+
+export interface SyncDiffAddedItem {
+  entityType: SyncDiffEntityType;
+  slug: string;
+  name: string;
+  layer?: string;
+  sheetTab?: string;
+}
+
+export interface SyncDiffChangedItem {
+  entityType: SyncDiffEntityType;
+  slug: string;
+  name: string;
+  layer?: string;
+  changes: SyncDiffFieldChange[];
+}
+
+export interface SyncDiffRemovedItem {
+  entityType: SyncDiffEntityType;
+  slug: string;
+  name: string;
+  layer?: string;
+}
+
+export interface SyncDiffSummary {
+  addedCount: number;
+  changedCount: number;
+  removedCount: number;
+  unchangedCount: number;
+}
+
+export interface SyncDiffResult {
+  summary: SyncDiffSummary;
+  added: SyncDiffAddedItem[];
+  changed: SyncDiffChangedItem[];
+  removed: SyncDiffRemovedItem[];
+}
+
 export interface SyncExecutionResponse {
   versionHash: string;
   snapshotId: string | null;
@@ -41,12 +86,19 @@ export interface SyncExecutionResponse {
   durationMs: number;
   dryRun: boolean;
   driveStats?: DriveSyncStats;
+  diff?: SyncDiffResult;
 }
 
 export interface AsyncSyncAcceptedResponse {
   queued: boolean;
   jobId: string;
   queue: string;
+}
+
+export interface BackgroundSyncAcceptedResponse {
+  syncLogId: string;
+  status: "RUNNING";
+  dryRun: false;
 }
 
 export interface AdminLastSyncSummary {
@@ -75,6 +127,8 @@ export interface SyncLogRecord {
   status: SyncStatus;
   recordsProcessed: number;
   durationMs: number | null;
+  versionHash?: string | null;
+  finishedAt?: string | null;
   errorMessage?: string | null;
   errorDetailsJson?: CmsValidationErrorDetail[] | Record<string, unknown> | null;
   createdAt: string;

@@ -111,7 +111,7 @@ export function SkillTreeToolbar({
             type="button"
             size="sm"
             onClick={onLogin}
-            className="min-h-[44px] gap-1.5"
+            className="min-h-11 gap-1.5"
           >
             <LogIn className="h-3.5 w-3.5" />
             <span>{SKILL_TREE_COPY.signInGithubButton}</span>

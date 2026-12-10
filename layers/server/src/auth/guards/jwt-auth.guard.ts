@@ -45,9 +45,6 @@ export class JwtAuthGuard implements CanActivate {
     const rawHeader = this.getAuthorizationHeader(request);
 
     if (!rawHeader) {
-      if (await this.tryAuthenticateDevAdmin(request)) {
-        return true;
-      }
       throw new UnauthorizedException('Missing or invalid authorization header');
     }
 
@@ -73,9 +70,11 @@ export class JwtAuthGuard implements CanActivate {
       throw new UnauthorizedException('Malformed access token payload');
     }
 
-    const isBlacklisted = await this.redisService
-      .getClient()
-      .get(`${AUTH_BLACKLIST_PREFIX}${payload.jti}`);
+    const blacklistKey = `${AUTH_BLACKLIST_PREFIX}${payload.jti}`;
+    const isBlacklisted =
+      typeof this.redisService.getValue === 'function'
+        ? await this.redisService.getValue(blacklistKey)
+        : await this.redisService.getClient().get(blacklistKey);
 
     if (isBlacklisted) {
       throw new UnauthorizedException('Token has been revoked');
@@ -91,76 +90,6 @@ export class JwtAuthGuard implements CanActivate {
     };
 
     return true;
-  }
-
-  private async tryAuthenticateDevAdmin(request: HttpRequestLike): Promise<boolean> {
-    // Triple-Lock Dev Auto-Auth Guard:
-    // 1. Strictly NODE_ENV === 'development'
-    // 2. Both DEV_ADMIN_EMAIL and DEV_ADMIN_PASSWORD configured non-empty
-    // 3. No Authorization header on the request (enforced by caller)
-    const nodeEnv = this.configService.get('NODE_ENV', { infer: true });
-    if (nodeEnv !== 'development') {
-      return false;
-    }
-
-    const devAdminEmail = (this.configService.get('DEV_ADMIN_EMAIL', { infer: true }) ?? '').trim();
-    const devAdminPassword = (
-      this.configService.get('DEV_ADMIN_PASSWORD', { infer: true }) ?? ''
-    ).trim();
-
-    if (devAdminEmail.length === 0 || devAdminPassword.length === 0) {
-      return false;
-    }
-
-    const adminUser = await this.resolveSingleDevAdminUser(devAdminEmail.toLowerCase());
-
-    request.user = {
-      id: adminUser.id,
-      githubId: adminUser.githubId,
-      username: adminUser.username,
-      email: adminUser.email ?? devAdminEmail.toLowerCase(),
-      role: Role.ADMIN,
-      jti: 'dev-auto-admin',
-      exp: Math.floor(Date.now() / 1000) + 3600,
-    };
-
-    return true;
-  }
-
-  private async resolveSingleDevAdminUser(adminEmail: string) {
-    const testAdminGithubId = (
-      this.configService.get('TEST_ADMIN_GITHUB_ID', { infer: true }) ?? ''
-    ).trim();
-
-    if (testAdminGithubId.length > 0) {
-      const configuredAdmin = await this.prismaService.user.findUnique({
-        where: { githubId: testAdminGithubId },
-      });
-      if (configuredAdmin && configuredAdmin.role === Role.ADMIN) {
-        return configuredAdmin;
-      }
-    }
-
-    const existingAdmin = await this.prismaService.user.findFirst({
-      where: { role: Role.ADMIN },
-      orderBy: { createdAt: 'asc' },
-    });
-
-    if (existingAdmin) {
-      return existingAdmin;
-    }
-
-    const githubId = testAdminGithubId || `dev-admin:${adminEmail}`;
-    const username = adminEmail.split('@')[0]?.trim() || 'dev_admin';
-
-    return this.prismaService.user.create({
-      data: {
-        githubId,
-        username,
-        email: adminEmail,
-        role: Role.ADMIN,
-      },
-    });
   }
 
   private async authenticateDevBasic(

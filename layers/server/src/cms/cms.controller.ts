@@ -23,9 +23,14 @@ import type { Response } from 'express';
 import type { AuthenticatedUser } from '../auth/auth.types.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
-import { type AsyncSyncResult, CmsSyncService, type SyncExecutionResult } from './cms-sync.service.js';
 import {
-  AsyncSyncAcceptedDto,
+  type AsyncSyncResult,
+  type BackgroundSyncAcceptedResult,
+  CmsSyncService,
+  type SyncExecutionResult,
+} from './cms-sync.service.js';
+import {
+  BackgroundSyncAcceptedDto,
   QuerySyncLogsDto,
   SyncExecutionResponseDto,
   TriggerSyncDto,
@@ -36,7 +41,7 @@ async function executeSyncTrigger(
   user: AuthenticatedUser,
   dto: TriggerSyncDto,
   res: Response,
-): Promise<SyncExecutionResult | AsyncSyncResult> {
+): Promise<SyncExecutionResult | AsyncSyncResult | BackgroundSyncAcceptedResult> {
   const overrides = {
     frameworkSheetId: dto.frameworkSheetId,
     knowledgeFolderId: dto.knowledgeFolderId,
@@ -48,10 +53,19 @@ async function executeSyncTrigger(
     return cmsSyncService.enqueueAsyncSync(user.id, overrides, dto.source);
   }
 
-  res.status(HttpStatus.OK);
-  return cmsSyncService.syncAll({
+  if (dto.dryRun) {
+    res.status(HttpStatus.OK);
+    return cmsSyncService.syncAll({
+      triggeredById: user.id,
+      dryRun: true,
+      source: dto.source,
+      ...overrides,
+    });
+  }
+
+  res.status(HttpStatus.ACCEPTED);
+  return cmsSyncService.startBackgroundLiveSync({
     triggeredById: user.id,
-    dryRun: dto.dryRun,
     source: dto.source,
     ...overrides,
   });
@@ -77,8 +91,8 @@ export class CmsController {
   })
   @ApiResponse({
     status: 202,
-    description: 'Asynchronous CMS sync job queued on BullMQ cms-sync-queue',
-    type: AsyncSyncAcceptedDto,
+    description: 'Background CMS sync started or queued',
+    type: BackgroundSyncAcceptedDto,
   })
   @ApiResponse({
     status: 422,
@@ -88,7 +102,7 @@ export class CmsController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: TriggerSyncDto,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<SyncExecutionResult | AsyncSyncResult> {
+  ): Promise<SyncExecutionResult | AsyncSyncResult | BackgroundSyncAcceptedResult> {
     return executeSyncTrigger(this.cmsSyncService, user, dto, res);
   }
 
@@ -129,8 +143,8 @@ export class SyncTriggerController {
   })
   @ApiResponse({
     status: 202,
-    description: 'Asynchronous CMS sync job queued on BullMQ cms-sync-queue',
-    type: AsyncSyncAcceptedDto,
+    description: 'Background CMS sync started or queued',
+    type: BackgroundSyncAcceptedDto,
   })
   @ApiResponse({
     status: 422,
@@ -140,7 +154,7 @@ export class SyncTriggerController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: TriggerSyncDto,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<SyncExecutionResult | AsyncSyncResult> {
+  ): Promise<SyncExecutionResult | AsyncSyncResult | BackgroundSyncAcceptedResult> {
     return executeSyncTrigger(this.cmsSyncService, user, dto, res);
   }
 }

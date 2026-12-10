@@ -66,20 +66,24 @@ body {
 }
 
 .workbench-reveal {
-  animation: workbench-reveal 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  opacity: 1;
+  animation: workbench-reveal 240ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .workbench-stagger {
-  animation: workbench-reveal 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  animation-delay: calc(var(--stagger-index, 0) * 40ms);
+  opacity: 1;
+  animation: workbench-reveal 240ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation-delay: min(calc(var(--stagger-index, 0) * 30ms), 60ms);
 }
 
 .workbench-panel-in {
-  animation: workbench-panel-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  opacity: 1;
+  animation: workbench-panel-in 200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .workbench-drawer-in {
-  animation: workbench-drawer-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  opacity: 1;
+  animation: workbench-drawer-in 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .workbench-card-interactive {

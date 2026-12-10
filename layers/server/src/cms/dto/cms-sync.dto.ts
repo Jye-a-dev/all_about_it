@@ -2,7 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { SyncSource, SyncStatus } from '@prisma/client';
 import { Type } from 'class-transformer';
 import { IsBoolean, IsEnum, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
-import type { DriveSyncStats, SyncSourceScope } from '../cms.types.js';
+import type { DriveSyncStats, SyncDiffResult, SyncSourceScope } from '../cms.types.js';
 
 export class TriggerSyncDto {
   @ApiPropertyOptional({
@@ -74,6 +74,11 @@ export class SyncExecutionResponseDto {
     description: 'Detailed statistics for Google Drive Knowledge & Programming_Language sync',
   })
   driveStats?: DriveSyncStats;
+
+  @ApiPropertyOptional({
+    description: 'Diff summary and item-level changes (Adding / Changing / Removing) against current DB state',
+  })
+  diff?: SyncDiffResult;
 }
 
 export class AsyncSyncAcceptedDto {
@@ -85,6 +90,17 @@ export class AsyncSyncAcceptedDto {
 
   @ApiProperty()
   queue!: string;
+}
+
+export class BackgroundSyncAcceptedDto {
+  @ApiProperty()
+  syncLogId!: string;
+
+  @ApiProperty({ enum: SyncStatus, example: SyncStatus.RUNNING })
+  status!: SyncStatus;
+
+  @ApiProperty({ example: false })
+  dryRun!: boolean;
 }
 
 export class QuerySyncLogsDto {

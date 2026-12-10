@@ -139,8 +139,26 @@ export const envSchema = z
     TEST_ADMIN_GITHUB_ID: z.string().trim().optional().default(''),
     GITHUB_CLIENT_ID: z.string().optional().default(''),
     GITHUB_CLIENT_SECRET: z.string().optional().default(''),
+    GITHUB_TOKEN: z.string().optional().default(''),
+    GITHUB_TELEMETRY_TOKEN: z.string().optional().default(''),
+    GITHUB_CALLBACK_URL: z
+      .string()
+      .trim()
+      .optional()
+      .default('')
+      .refine((value) => value.length === 0 || isValidUrlWithProtocols(value, ['http:', 'https:']), {
+        message: 'GITHUB_CALLBACK_URL must be a valid http:// or https:// URL when provided',
+      }),
     GOOGLE_CLIENT_ID: z.string().optional().default(''),
     GOOGLE_CLIENT_SECRET: z.string().optional().default(''),
+    GOOGLE_CALLBACK_URL: z
+      .string()
+      .trim()
+      .optional()
+      .default('')
+      .refine((value) => value.length === 0 || isValidUrlWithProtocols(value, ['http:', 'https:']), {
+        message: 'GOOGLE_CALLBACK_URL must be a valid http:// or https:// URL when provided',
+      }),
     SMTP_HOST: z.string().trim().min(1).default('smtp.gmail.com'),
     SMTP_PORT: portSchema(587),
     SMTP_USER: z.string().optional().default(''),
@@ -156,6 +174,8 @@ export const envSchema = z
     TOKEN_ENCRYPTION_KEY: z.string().optional().default(''),
     GOOGLE_SERVICE_ACCOUNT_JSON_BASE64: z.string().optional().default(''),
     GOOGLE_DRIVE_ROOT_FOLDER_ID: z.string().optional().default(''),
+    GOOGLE_DRIVE_KNOWLEDGE_FOLDER_ID: z.string().optional().default(''),
+    GOOGLE_DRIVE_PROGLANG_FOLDER_ID: z.string().optional().default(''),
     CMS_SYNC_CRON: z
       .string()
       .trim()
@@ -313,8 +333,21 @@ export function validateEnv(config: Record<string, unknown>): EnvConfig {
       ? parsed.data.ENABLE_SWAGGER === 'true'
       : parsed.data.NODE_ENV !== 'production';
 
+  const appUrl = parsed.data.APP_URL.replace(/\/+$/, '');
+  const apiPrefix = parsed.data.API_PREFIX.replace(/^\/+|\/+$/g, '');
+  const githubCallbackUrl =
+    parsed.data.GITHUB_CALLBACK_URL && parsed.data.GITHUB_CALLBACK_URL.length > 0
+      ? parsed.data.GITHUB_CALLBACK_URL
+      : `${appUrl}/${apiPrefix}/v1/auth/github/callback`;
+  const googleCallbackUrl =
+    parsed.data.GOOGLE_CALLBACK_URL && parsed.data.GOOGLE_CALLBACK_URL.length > 0
+      ? parsed.data.GOOGLE_CALLBACK_URL
+      : `${appUrl}/${apiPrefix}/v1/auth/google/callback`;
+
   return {
     ...parsed.data,
+    GITHUB_CALLBACK_URL: githubCallbackUrl,
+    GOOGLE_CALLBACK_URL: googleCallbackUrl,
     CMS_SYNC_CRON_ENABLED: cronEnabled,
     ENABLE_SWAGGER: swaggerEnabled,
   };

@@ -30,6 +30,9 @@ yarn-error.log*
 
 # env files
 .env
+.env.*
+.env_*
+.env_production
 .env*.local
 !.env.example
 

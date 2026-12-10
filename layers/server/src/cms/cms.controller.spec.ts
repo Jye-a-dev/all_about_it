@@ -61,13 +61,19 @@ describe('CmsController RBAC & CmsSyncService Rollback', () => {
 
     const syncAllSpy = vi.fn().mockResolvedValue({
       versionHash: 'abc123',
-      snapshotId: 'snap-1',
+      snapshotId: null,
       recordsProcessed: 5,
       durationMs: 12,
+      dryRun: true,
+    });
+    const startBackgroundLiveSyncSpy = vi.fn().mockResolvedValue({
+      syncLogId: 'log-123',
+      status: SyncStatus.RUNNING,
       dryRun: false,
     });
     const mockSyncService = {
       syncAll: syncAllSpy,
+      startBackgroundLiveSync: startBackgroundLiveSyncSpy,
       enqueueAsyncSync: vi.fn().mockResolvedValue({
         queued: true,
         jobId: 'job-99',
@@ -126,14 +132,33 @@ describe('CmsController RBAC & CmsSyncService Rollback', () => {
     const res = { status: statusSpy } as unknown as Response;
     const adminUser = adminReq.user as AuthenticatedUser;
 
-    const syncRes = await controller.triggerSync(
+    const dryRunRes = await controller.triggerSync(
       adminUser,
-      { frameworkSheetId: 'override-sheet-1' },
+      { dryRun: true, frameworkSheetId: 'override-sheet-1' },
       res,
     );
     expect(statusSpy).toHaveBeenCalledWith(200);
-    expect(syncRes).toMatchObject({ snapshotId: 'snap-1', dryRun: false });
+    expect(dryRunRes).toMatchObject({ snapshotId: null, dryRun: true });
     expect(syncAllSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        triggeredById: 'u-admin',
+        dryRun: true,
+        frameworkSheetId: 'override-sheet-1',
+      }),
+    );
+
+    const liveRes = await controller.triggerSync(
+      adminUser,
+      { dryRun: false, frameworkSheetId: 'override-sheet-1' },
+      res,
+    );
+    expect(statusSpy).toHaveBeenCalledWith(202);
+    expect(liveRes).toMatchObject({
+      syncLogId: 'log-123',
+      status: SyncStatus.RUNNING,
+      dryRun: false,
+    });
+    expect(startBackgroundLiveSyncSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         triggeredById: 'u-admin',
         frameworkSheetId: 'override-sheet-1',

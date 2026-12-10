@@ -123,15 +123,14 @@ describe('AdminModule & Sync Management (T-011)', () => {
   });
 
   it('triggers sync via /v1/sync/trigger alias and forwards triggeredById', async () => {
-    const syncAllSpy = vi.fn().mockResolvedValue({
-      versionHash: 'hash-1',
-      snapshotId: 'snap-1',
-      recordsProcessed: 10,
-      durationMs: 15,
+    const startBackgroundLiveSyncSpy = vi.fn().mockResolvedValue({
+      syncLogId: 'log-alias-1',
+      status: SyncStatus.RUNNING,
       dryRun: false,
     });
     const mockSyncService = {
-      syncAll: syncAllSpy,
+      syncAll: vi.fn(),
+      startBackgroundLiveSync: startBackgroundLiveSyncSpy,
       enqueueAsyncSync: vi.fn(),
     } as unknown as CmsSyncService;
 
@@ -148,13 +147,16 @@ describe('AdminModule & Sync Management (T-011)', () => {
     };
 
     const result = await controller.triggerSync(adminUser, { source: 'sheets', dryRun: false }, res);
-    expect(statusSpy).toHaveBeenCalledWith(200);
-    expect(result).toMatchObject({ snapshotId: 'snap-1', dryRun: false });
-    expect(syncAllSpy).toHaveBeenCalledWith(
+    expect(statusSpy).toHaveBeenCalledWith(202);
+    expect(result).toMatchObject({
+      syncLogId: 'log-alias-1',
+      status: SyncStatus.RUNNING,
+      dryRun: false,
+    });
+    expect(startBackgroundLiveSyncSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         triggeredById: 'admin-uuid-1',
         source: 'sheets',
-        dryRun: false,
       }),
     );
   });

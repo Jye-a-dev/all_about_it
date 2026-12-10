@@ -101,10 +101,24 @@ function extractErrorMessage(
   payload: unknown,
   fallbackStatus: number
 ): string {
-  if (payload && typeof payload === "object" && "message" in payload) {
-    const msg = (payload as { message?: unknown }).message;
-    if (typeof msg === "string" && msg.length > 0) return msg;
-    if (Array.isArray(msg) && msg.length > 0) return msg.join(", ");
+  if (payload && typeof payload === "object") {
+    if ("message" in payload) {
+      const msg = (payload as { message?: unknown }).message;
+      if (typeof msg === "string" && msg.length > 0) return msg;
+      if (Array.isArray(msg) && msg.length > 0) return msg.join(", ");
+    }
+    if ("error" in payload) {
+      const errField = (payload as { error?: unknown }).error;
+      if (typeof errField === "string" && errField.length > 0) return errField;
+      if (
+        errField &&
+        typeof errField === "object" &&
+        "message" in errField &&
+        typeof (errField as { message?: unknown }).message === "string"
+      ) {
+        return (errField as { message: string }).message;
+      }
+    }
   }
   return `Request failed with status ${fallbackStatus}`;
 }

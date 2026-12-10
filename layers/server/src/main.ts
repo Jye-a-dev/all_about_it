@@ -1,3 +1,4 @@
+import type { Server } from 'node:http';
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
@@ -55,6 +56,11 @@ async function bootstrap(): Promise<void> {
   }
 
   await app.listen(port, '0.0.0.0');
+
+  const httpServer = app.getHttpServer() as Server;
+  httpServer.setTimeout(180_000);
+  httpServer.keepAliveTimeout = 65_000;
+  httpServer.headersTimeout = 66_000;
 
   Logger.log(
     enableSwagger

@@ -295,7 +295,7 @@ describe('JwtAuthGuard, RolesGuard, and assertOwnership', () => {
     expect(upsertMock).not.toHaveBeenCalled();
   });
 
-  it('auto-authenticates single Dev Admin when NODE_ENV=development, DEV_ADMIN_* set, and no Authorization header', async () => {
+  it('rejects requests without Authorization header with 401 even when NODE_ENV=development and DEV_ADMIN_* are set', async () => {
     const reflector = {
       getAllAndOverride: vi.fn(() => false),
     } as unknown as Reflector;
@@ -309,13 +309,7 @@ describe('JwtAuthGuard, RolesGuard, and assertOwnership', () => {
       }),
     } as unknown as ConfigService<EnvConfig, true>;
     const redisService = { getClient: () => ({ get: vi.fn() }) } as unknown as RedisService;
-    const findUniqueMock = vi.fn().mockResolvedValue({
-      id: 'admin-1',
-      githubId: 'dev:manual_admin@dev.local',
-      username: 'manual_admin',
-      email: 'admin@allaboutit.local',
-      role: Role.ADMIN,
-    });
+    const findUniqueMock = vi.fn();
     const findFirstMock = vi.fn();
     const createMock = vi.fn();
     const prismaService = {
@@ -330,18 +324,10 @@ describe('JwtAuthGuard, RolesGuard, and assertOwnership', () => {
     const request: Record<string, unknown> = { headers: {} };
     const ctx = createExecutionContext(request);
 
-    await expect(guard.canActivate(ctx)).resolves.toBe(true);
-    expect(findUniqueMock).toHaveBeenCalledWith({
-      where: { githubId: 'dev:manual_admin@dev.local' },
-    });
+    await expect(guard.canActivate(ctx)).rejects.toThrow(UnauthorizedException);
+    expect(findUniqueMock).not.toHaveBeenCalled();
     expect(createMock).not.toHaveBeenCalled();
-    expect(request.user).toMatchObject({
-      id: 'admin-1',
-      githubId: 'dev:manual_admin@dev.local',
-      username: 'manual_admin',
-      email: 'admin@allaboutit.local',
-      role: Role.ADMIN,
-    });
+    expect(request.user).toBeUndefined();
   });
 
   it('rejects requests without Authorization header when DEV_ADMIN_EMAIL or DEV_ADMIN_PASSWORD is empty in development', async () => {

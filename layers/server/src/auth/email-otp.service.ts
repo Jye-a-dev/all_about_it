@@ -1,10 +1,12 @@
 import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
 import {
+  BadGatewayException,
+  BadRequestException,
   HttpException,
   HttpStatus,
   Injectable,
-  InternalServerErrorException,
   Logger,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -34,6 +36,7 @@ export interface EmailOtpRequestResult {
   sent: boolean;
   expiresInSeconds: number;
   cooldownSeconds: number;
+  delivery: 'smtp' | 'dev_console';
 }
 
 @Injectable()
@@ -62,15 +65,22 @@ export class EmailOtpService {
       .digest('hex');
   }
 
+  private normalizeAndValidateEmail(rawEmail: string): string {
+    const email = (rawEmail ?? '').trim().toLowerCase();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new BadRequestException('Địa chỉ email không hợp lệ');
+    }
+    return email;
+  }
+
   async requestCode(rawEmail: string, clientIp = 'unknown'): Promise<EmailOtpRequestResult> {
-    const email = rawEmail.trim().toLowerCase();
+    const email = this.normalizeAndValidateEmail(rawEmail);
     const ip = clientIp.trim() || 'unknown';
-    const redis = this.redisService.getClient();
 
     const cooldownKey = `${AUTH_OTP_COOLDOWN_PREFIX}${email}`;
-    const existingCooldown = await redis.get(cooldownKey);
+    const existingCooldown = await this.redisService.getValue(cooldownKey);
     if (existingCooldown) {
-      const ttl = await redis.ttl(cooldownKey);
+      const ttl = await this.redisService.ttl(cooldownKey);
       const waitSeconds = ttl > 0 ? ttl : AUTH_OTP_COOLDOWN_SECONDS;
       throw new HttpException(
         `Vui lòng chờ ${waitSeconds} giây trước khi yêu cầu mã mới`,
@@ -83,25 +93,33 @@ export class EmailOtpService {
 
     const code = this.generateCode();
     const hash = this.hashCode(email, code);
+    const codeKey = `${AUTH_OTP_CODE_PREFIX}${email}`;
 
     await this.redisService.setJson(
-      `${AUTH_OTP_CODE_PREFIX}${email}`,
+      codeKey,
       { hash, attempts: 0 } satisfies StoredOtpRecord,
       AUTH_OTP_TTL_SECONDS,
     );
-    await redis.set(cooldownKey, '1', 'EX', AUTH_OTP_COOLDOWN_SECONDS);
+    await this.redisService.setValue(cooldownKey, '1', AUTH_OTP_COOLDOWN_SECONDS);
 
-    await this.deliverOtpEmail(email, code);
+    let delivery: 'smtp' | 'dev_console';
+    try {
+      delivery = await this.deliverOtpEmail(email, code);
+    } catch (error) {
+      await this.redisService.del(cooldownKey, codeKey);
+      throw error;
+    }
 
     return {
       sent: true,
       expiresInSeconds: AUTH_OTP_TTL_SECONDS,
       cooldownSeconds: AUTH_OTP_COOLDOWN_SECONDS,
+      delivery,
     };
   }
 
   async verifyCode(rawEmail: string, rawCode: string): Promise<string> {
-    const email = rawEmail.trim().toLowerCase();
+    const email = this.normalizeAndValidateEmail(rawEmail);
     const code = rawCode.trim().toUpperCase();
     const codeKey = `${AUTH_OTP_CODE_PREFIX}${email}`;
 
@@ -134,8 +152,7 @@ export class EmailOtpService {
         );
       }
 
-      const redis = this.redisService.getClient();
-      const remainingTtl = await redis.ttl(codeKey);
+      const remainingTtl = await this.redisService.ttl(codeKey);
       await this.redisService.setJson(
         codeKey,
         { hash: stored.hash, attempts: nextAttempts } satisfies StoredOtpRecord,
@@ -153,11 +170,7 @@ export class EmailOtpService {
   }
 
   private async enforceRateLimit(key: string): Promise<void> {
-    const redis = this.redisService.getClient();
-    const count = await redis.incr(key);
-    if (count === 1) {
-      await redis.expire(key, AUTH_OTP_RATE_WINDOW_SECONDS);
-    }
+    const count = await this.redisService.incrWithExpire(key, AUTH_OTP_RATE_WINDOW_SECONDS);
     if (count > AUTH_OTP_RATE_MAX_REQUESTS) {
       throw new HttpException(
         'Bạn đã yêu cầu mã quá nhiều lần. Vui lòng thử lại sau 15 phút',
@@ -166,38 +179,45 @@ export class EmailOtpService {
     }
   }
 
-  private async deliverOtpEmail(email: string, code: string): Promise<void> {
+  private async deliverOtpEmail(email: string, code: string): Promise<'smtp' | 'dev_console'> {
     const nodeEnv = this.configService.get('NODE_ENV', { infer: true });
     const smtpUser = (this.configService.get('SMTP_USER', { infer: true }) ?? '').trim();
-    const smtpPass = (this.configService.get('SMTP_PASS', { infer: true }) ?? '').trim();
+    const smtpPass = (this.configService.get('SMTP_PASS', { infer: true }) ?? '')
+      .replace(/\s+/g, '')
+      .trim();
+    const smtpHost =
+      (this.configService.get('SMTP_HOST', { infer: true }) ?? '').trim() || 'smtp.gmail.com';
+    const smtpPort = Number(this.configService.get('SMTP_PORT', { infer: true }) || 587);
+    const smtpFrom = (this.configService.get('SMTP_FROM', { infer: true }) ?? '').trim() || smtpUser;
 
     if (!smtpUser || !smtpPass) {
       if (nodeEnv === 'production') {
-        throw new InternalServerErrorException('SMTP credentials are not configured');
+        throw new ServiceUnavailableException(
+          'Không thể gửi mã xác thực tới email lúc này. Vui lòng kiểm tra cấu hình SMTP hoặc thử lại sau.',
+        );
       }
-      this.logger.warn(`[DEV-OTP] ${email} -> ${code}`);
-      return;
+      this.logger.warn(`[DEV-OTP] Email: ${email} | Code: ${code}`);
+      return 'dev_console';
     }
 
-    const host = this.configService.get('SMTP_HOST', { infer: true });
-    const port = this.configService.get('SMTP_PORT', { infer: true });
-    const from = this.configService.get('SMTP_FROM', { infer: true });
-
     const transporter = nodemailer.createTransport({
-      host,
-      port,
-      secure: port === 465,
+      host: smtpHost,
+      port: smtpPort,
+      secure: smtpPort === 465,
       auth: {
         user: smtpUser,
         pass: smtpPass,
       },
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+      socketTimeout: 15000,
     });
 
     const textBody = [
       'AllAboutIT — Mã xác nhận đăng nhập',
       '',
       `Mã xác nhận của bạn: ${code}`,
-      'Mã có hiệu lực trong 10 phút và chỉ dùng được một lần.',
+      'Mã có hiệu lực trong 5 phút và chỉ dùng được một lần.',
       '',
       'Nếu bạn không yêu cầu đăng nhập, hãy bỏ qua email này.',
     ].join('\n');
@@ -213,7 +233,7 @@ export class EmailOtpService {
           ${code}
         </div>
         <p style="margin:0 0 8px;font-size:13px;color:#52525b;">
-          Mã có hiệu lực trong <strong>10 phút</strong> và chỉ sử dụng được một lần.
+          Mã có hiệu lực trong <strong>5 phút</strong> và chỉ sử dụng được một lần.
         </p>
         <p style="margin:0;font-size:12px;color:#71717a;">
           Bảo mật: Không chia sẻ mã này cho bất kỳ ai. Nếu bạn không yêu cầu đăng nhập, vui lòng bỏ qua email này.
@@ -221,12 +241,39 @@ export class EmailOtpService {
       </div>
     `;
 
-    await transporter.sendMail({
-      from,
-      to: email,
-      subject: `[AllAboutIT] Mã xác nhận đăng nhập: ${code}`,
-      text: textBody,
-      html: htmlBody,
-    });
+    try {
+      await transporter.sendMail({
+        from: smtpFrom,
+        to: email,
+        subject: `[AllAboutIT] Mã xác nhận đăng nhập: ${code}`,
+        text: textBody,
+        html: htmlBody,
+      });
+      return 'smtp';
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      const errCode =
+        error && typeof error === 'object' && 'code' in error
+          ? String((error as { code?: unknown }).code)
+          : undefined;
+      const responseCode =
+        error && typeof error === 'object' && 'responseCode' in error
+          ? String((error as { responseCode?: unknown }).responseCode)
+          : undefined;
+      const detailParts = [errCode, responseCode ? `responseCode=${responseCode}` : undefined].filter(
+        Boolean,
+      );
+      this.logger.error(
+        `Failed to send OTP email to ${email} via ${smtpHost}:${smtpPort}${
+          detailParts.length > 0 ? ` (${detailParts.join(', ')})` : ''
+        }: ${reason}`,
+      );
+      const shortReason = [errCode, responseCode ? `SMTP ${responseCode}` : undefined, reason]
+        .filter(Boolean)
+        .join(' - ');
+      throw new BadGatewayException(
+        `Gửi email thất bại qua SMTP: ${shortReason}. Vui lòng kiểm tra lại SMTP_USER / Gmail App Password.`,
+      );
+    }
   }
 }

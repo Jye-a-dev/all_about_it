@@ -13,6 +13,7 @@ import {
   ApiBasicAuth,
   ApiBearerAuth,
   ApiOperation,
+  ApiQuery,
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
@@ -48,6 +49,12 @@ import {
 } from './dto/auth.dto.js';
 import { EmailOtpService, type EmailOtpRequestResult } from './email-otp.service.js';
 
+function pickQueryString(value: unknown): string | undefined {
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value) && typeof value[0] === 'string') return value[0];
+  return undefined;
+}
+
 @ApiTags('Auth')
 @Controller('v1/auth')
 export class AuthController {
@@ -71,17 +78,17 @@ export class AuthController {
   @Public()
   @Get('github/callback')
   @ApiOperation({ summary: 'Handle GitHub OAuth callback and redirect to Web Portal callback' })
-  @ApiResponse({ status: 302, description: 'Redirects to Web Portal /auth/callback with JWT pair' })
-  @ApiResponse({ status: 401, description: 'Invalid or expired OAuth state/code' })
+  @ApiQuery({ type: GitHubCallbackQueryDto, required: false })
+  @ApiResponse({ status: 302, description: 'Redirects to Web Portal /auth/callback with JWT pair or error' })
   async githubCallback(
-    @Query() query: GitHubCallbackQueryDto,
+    @Query() query: Record<string, unknown>,
     @Res() res: Response,
   ): Promise<void> {
-    const { tokens, redirect } = await this.authService.handleGitHubCallback(
-      query.code,
-      query.state,
-    );
-    const portalRedirect = this.authService.buildPortalCallbackRedirect(tokens, redirect);
+    const portalRedirect = await this.authService.handleOAuthProviderCallback('github', {
+      code: pickQueryString(query.code),
+      state: pickQueryString(query.state),
+      error: pickQueryString(query.error),
+    });
     res.redirect(302, portalRedirect);
   }
 
@@ -100,23 +107,23 @@ export class AuthController {
   @Public()
   @Get('google/callback')
   @ApiOperation({ summary: 'Handle Google OAuth callback and redirect to Web Portal callback' })
-  @ApiResponse({ status: 302, description: 'Redirects to Web Portal /auth/callback with JWT pair' })
-  @ApiResponse({ status: 401, description: 'Invalid or expired OAuth state/code' })
+  @ApiQuery({ type: GoogleCallbackQueryDto, required: false })
+  @ApiResponse({ status: 302, description: 'Redirects to Web Portal /auth/callback with JWT pair or error' })
   async googleCallback(
-    @Query() query: GoogleCallbackQueryDto,
+    @Query() query: Record<string, unknown>,
     @Res() res: Response,
   ): Promise<void> {
-    const { tokens, redirect } = await this.authService.handleGoogleCallback(
-      query.code,
-      query.state,
-    );
-    const portalRedirect = this.authService.buildPortalCallbackRedirect(tokens, redirect);
+    const portalRedirect = await this.authService.handleOAuthProviderCallback('google', {
+      code: pickQueryString(query.code),
+      state: pickQueryString(query.state),
+      error: pickQueryString(query.error),
+    });
     res.redirect(302, portalRedirect);
   }
 
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60000 } })
-  @Post('email/request-code')
+  @Post(['email/request-otp', 'email/request-code'])
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Send a 6-character uppercase confirmation code to email' })
   @ApiResponse({
@@ -134,7 +141,7 @@ export class AuthController {
 
   @Public()
   @Throttle({ default: { limit: 15, ttl: 60000 } })
-  @Post('email/verify-code')
+  @Post(['email/verify-otp', 'email/verify-code'])
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Verify 6-character confirmation code and issue JWT pair' })
   @ApiResponse({

@@ -28,4 +28,5 @@ export interface EmailOtpRequestResponse {
   sent: boolean;
   expiresInSeconds: number;
   cooldownSeconds: number;
+  delivery?: "smtp" | "dev_console";
 }
