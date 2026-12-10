@@ -2,31 +2,18 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 
-const DIMENSION_DELTA_THRESHOLD = 160;
-const DIMENSION_POLL_INTERVAL_MS = 1000;
-
 export function isDevToolsGuardEnabled(): boolean {
-  const override = process.env.NEXT_PUBLIC_DEVTOOLS_GUARD;
-  if (override === "true") return true;
-  if (override === "false") return false;
-  return process.env.NODE_ENV === "production";
-}
-
-function hasSuspiciousViewportDelta(): boolean {
-  if (typeof window === "undefined") return false;
-  if (window.outerWidth <= 0 || window.outerHeight <= 0) return false;
-  const widthDelta = window.outerWidth - window.innerWidth;
-  const heightDelta = window.outerHeight - window.innerHeight;
-  return (
-    widthDelta > DIMENSION_DELTA_THRESHOLD ||
-    heightDelta > DIMENSION_DELTA_THRESHOLD
-  );
+  return process.env.NEXT_PUBLIC_DEVTOOLS_GUARD === "true";
 }
 
 function isDevToolsShortcut(event: KeyboardEvent): {
   blocked: boolean;
   triggersGuard: boolean;
 } {
+  if (typeof event.key !== "string" || !event.key) {
+    return { blocked: false, triggersGuard: false };
+  }
+
   const key = event.key.toUpperCase();
   const hasCtrlOrMeta = event.ctrlKey || event.metaKey;
 
@@ -62,17 +49,35 @@ export function DevToolsGuard({ children }: { children: ReactNode }) {
       setDetected(true);
     };
 
-    if (hasSuspiciousViewportDelta()) {
-      triggerGuard();
-    }
-
-    const onResize = () => {
-      if (hasSuspiciousViewportDelta()) {
-        triggerGuard();
-      }
-    };
-
     const onKeyDown = (event: KeyboardEvent) => {
+      if (typeof event.key !== "string" || !event.key) {
+        return;
+      }
+
+      const target = event.target as HTMLElement | null;
+      const isEditableTarget =
+        target instanceof HTMLElement &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable);
+
+      if (isEditableTarget) {
+        const upperKey = event.key.toUpperCase();
+        const isBasicInputShortcut =
+          upperKey === "BACKSPACE" ||
+          upperKey === "ENTER" ||
+          ((event.ctrlKey || event.metaKey) &&
+            !event.shiftKey &&
+            !event.altKey &&
+            (upperKey === "A" ||
+              upperKey === "C" ||
+              upperKey === "V" ||
+              upperKey === "X"));
+        if (isBasicInputShortcut) {
+          return;
+        }
+      }
+
       const { blocked, triggersGuard } = isDevToolsShortcut(event);
       if (blocked) {
         event.preventDefault();
@@ -87,23 +92,14 @@ export function DevToolsGuard({ children }: { children: ReactNode }) {
       event.preventDefault();
     };
 
-    window.addEventListener("resize", onResize, { passive: true });
     window.addEventListener("keydown", onKeyDown, { capture: true });
     window.addEventListener("contextmenu", onContextMenu, { capture: true });
 
-    const intervalId = window.setInterval(() => {
-      if (hasSuspiciousViewportDelta()) {
-        triggerGuard();
-      }
-    }, DIMENSION_POLL_INTERVAL_MS);
-
     return () => {
-      window.removeEventListener("resize", onResize);
       window.removeEventListener("keydown", onKeyDown, { capture: true });
       window.removeEventListener("contextmenu", onContextMenu, {
         capture: true,
       });
-      window.clearInterval(intervalId);
     };
   }, [enabled]);
 

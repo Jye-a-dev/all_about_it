@@ -180,6 +180,9 @@ export class EmailOtpRequestResponseDto {
 
   @ApiProperty({ example: 60 })
   cooldownSeconds!: number;
+
+  @ApiProperty({ enum: ['smtp', 'dev_console'], example: 'smtp' })
+  delivery!: 'smtp' | 'dev_console';
 }
 
 export class SanitizedUserDto {

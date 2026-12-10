@@ -4,6 +4,7 @@ import type {
   AdminDashboardStats,
   AdminUserRecord,
   AsyncSyncAcceptedResponse,
+  BackgroundSyncAcceptedResponse,
   CreateTechStackRequest,
   PaginatedAdminUsersResult,
   PaginatedSyncLogsResult,
@@ -26,9 +27,15 @@ export async function fetchAdminStats(): Promise<AdminDashboardStats> {
 
 export async function triggerAdminSync(
   payload: TriggerSyncRequest
-): Promise<SyncExecutionResponse | AsyncSyncAcceptedResponse> {
+): Promise<
+  | SyncExecutionResponse
+  | AsyncSyncAcceptedResponse
+  | BackgroundSyncAcceptedResponse
+> {
   const response = await apiFetch<
-    SyncExecutionResponse | AsyncSyncAcceptedResponse
+    | SyncExecutionResponse
+    | AsyncSyncAcceptedResponse
+    | BackgroundSyncAcceptedResponse
   >("/api/v1/admin/sync", {
     method: "POST",
     body: JSON.stringify(payload),
@@ -151,7 +158,17 @@ export async function updateAdminUserRole(
 }
 
 export interface TelemetrySyncResult {
+  updatedCount?: number;
   updated?: number;
+  staleCount?: number;
+  skippedCount?: number;
+  failedRepos?: Array<{
+    slug: string;
+    repoUrl: string;
+    status?: number;
+    reason: string;
+  }>;
+  durationMs?: number;
   message?: string;
 }
 

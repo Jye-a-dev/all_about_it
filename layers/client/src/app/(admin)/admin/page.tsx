@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import {
   AlertTriangle,
   BookmarkCheck,
@@ -18,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { ADMIN_COPY } from "@/constants/copy";
 import {
   fetchAdminStats,
+  fetchAdminSyncLogById,
   triggerAdminSync,
   triggerAdminTelemetrySync,
 } from "@/lib/admin-api";
@@ -28,6 +30,14 @@ import type {
   SyncExecutionResponse,
   SyncSourceScope,
 } from "@/types/admin";
+
+const CmsSyncPreviewModal = dynamic(
+  () =>
+    import("@/components/admin/cms-sync-preview-modal").then(
+      (mod) => mod.CmsSyncPreviewModal
+    ),
+  { ssr: false }
+);
 
 function extract422Errors(err: unknown): CmsValidationErrorDetail[] {
   if (!(err instanceof ApiError) || err.statusCode !== 422) {
@@ -58,6 +68,17 @@ export default function AdminDashboardPage() {
   const [syncResult, setSyncResult] = useState<SyncExecutionResponse | null>(null);
   const [syncErrorMsg, setSyncErrorMsg] = useState<string | null>(null);
   const [validationErrors, setValidationErrors] = useState<CmsValidationErrorDetail[]>([]);
+  const [previewResult, setPreviewResult] = useState<SyncExecutionResponse | null>(null);
+  const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false);
+  const [syncProgressMsg, setSyncProgressMsg] = useState<string | null>(null);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const [isTelemetrySyncing, setIsTelemetrySyncing] = useState(false);
   const [telemetrySuccessMsg, setTelemetrySuccessMsg] = useState<string | null>(null);
@@ -104,23 +125,117 @@ export default function AdminDashboardPage() {
     };
   }, []);
 
-  const handleSync = async (dryRun: boolean) => {
-    setSyncingMode(dryRun ? "dry" : "live");
+  const handlePreviewSync = async (mode: "dry" | "live") => {
+    setSyncingMode(mode);
     setSyncResult(null);
     setSyncErrorMsg(null);
     setValidationErrors([]);
+    setPreviewResult(null);
 
     try {
       const result = await triggerAdminSync({
         source: sourceScope,
-        dryRun,
+        dryRun: true,
       });
+      if ("versionHash" in result) {
+        setPreviewResult(result);
+        if (mode === "dry") {
+          setSyncResult(result);
+        }
+        setIsPreviewModalOpen(true);
+      }
+    } catch (err) {
+      const details = extract422Errors(err);
+      if (details.length > 0) {
+        setValidationErrors(details);
+        setSyncErrorMsg(ADMIN_COPY.dashboard.sync.error422Title);
+        setIsPreviewModalOpen(true);
+      } else {
+        setSyncErrorMsg(
+          err instanceof Error && err.message
+            ? err.message
+            : ADMIN_COPY.dashboard.sync.errorFallback
+        );
+      }
+    } finally {
+      setSyncingMode(null);
+    }
+  };
+
+  const handleConfirmLiveSync = async () => {
+    setSyncingMode("live");
+    setSyncErrorMsg(null);
+    setValidationErrors([]);
+    setSyncProgressMsg(
+      "Đang đồng bộ dữ liệu từ Google Sheets & Drive vào hệ thống..."
+    );
+
+    try {
+      const result = await triggerAdminSync({
+        source: sourceScope,
+        dryRun: false,
+      });
+
+      if ("syncLogId" in result) {
+        const maxAttempts = 80; // 80 * 1.5s = 120s
+        for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+          await new Promise((resolve) => window.setTimeout(resolve, 1500));
+          if (!isMountedRef.current) return;
+
+          const log = await fetchAdminSyncLogById(result.syncLogId);
+          if (log.status === "SUCCESS") {
+            setSyncResult({
+              versionHash: log.versionHash ?? log.snapshot?.versionHash ?? "",
+              snapshotId: log.snapshot?.id ?? null,
+              recordsProcessed: log.recordsProcessed,
+              durationMs: log.durationMs ?? 0,
+              dryRun: false,
+            });
+            setIsPreviewModalOpen(false);
+            await loadStats();
+            return;
+          }
+
+          if (log.status === "FAILED") {
+            const rawDetails = log.errorDetailsJson;
+            if (Array.isArray(rawDetails)) {
+              const details = rawDetails.filter(
+                (item): item is CmsValidationErrorDetail =>
+                  Boolean(item) &&
+                  typeof item === "object" &&
+                  "sheetTab" in item &&
+                  "rowNumber" in item &&
+                  "field" in item &&
+                  "message" in item
+              );
+              if (details.length > 0) {
+                setValidationErrors(details);
+                setSyncErrorMsg(ADMIN_COPY.dashboard.sync.error422Title);
+                return;
+              }
+            }
+            const detailMessage =
+              rawDetails &&
+              !Array.isArray(rawDetails) &&
+              typeof rawDetails.message === "string"
+                ? rawDetails.message
+                : log.errorMessage || ADMIN_COPY.dashboard.sync.errorFallback;
+            setSyncErrorMsg(detailMessage);
+            return;
+          }
+        }
+
+        setSyncErrorMsg(
+          "Quá thời gian chờ đồng bộ (120s). Vui lòng kiểm tra trạng thái tại Nhật ký Đồng bộ."
+        );
+        return;
+      }
+
       if ("versionHash" in result) {
         setSyncResult(result);
       }
-      if (!dryRun) {
-        await loadStats();
-      }
+      setIsPreviewModalOpen(false);
+      await loadStats();
     } catch (err) {
       const details = extract422Errors(err);
       if (details.length > 0) {
@@ -134,7 +249,10 @@ export default function AdminDashboardPage() {
         );
       }
     } finally {
-      setSyncingMode(null);
+      if (isMountedRef.current) {
+        setSyncProgressMsg(null);
+        setSyncingMode(null);
+      }
     }
   };
 
@@ -346,7 +464,7 @@ export default function AdminDashboardPage() {
               type="button"
               variant="outline"
               disabled={syncingMode !== null}
-              onClick={() => void handleSync(true)}
+              onClick={() => void handlePreviewSync("dry")}
               className="min-h-11 gap-2"
             >
               <FlaskConical className="h-4 w-4" />
@@ -361,7 +479,7 @@ export default function AdminDashboardPage() {
               type="button"
               variant="primary"
               disabled={syncingMode !== null}
-              onClick={() => void handleSync(false)}
+              onClick={() => void handlePreviewSync("live")}
               className="min-h-11 gap-2"
             >
               <Play className="h-4 w-4" />
@@ -504,6 +622,16 @@ export default function AdminDashboardPage() {
           </div>
         ) : null}
       </section>
+      <CmsSyncPreviewModal
+        isOpen={isPreviewModalOpen}
+        previewResult={previewResult}
+        validationErrors={validationErrors}
+        isConfirming={syncingMode === "live"}
+        syncProgressMessage={syncProgressMsg}
+        syncErrorMessage={syncErrorMsg}
+        onConfirm={() => void handleConfirmLiveSync()}
+        onClose={() => setIsPreviewModalOpen(false)}
+      />
     </div>
   );
 }

@@ -1,5 +1,10 @@
 import { createHash } from 'node:crypto';
-import { Injectable, InternalServerErrorException, Logger } from '@nestjs/common';
+import {
+  BadGatewayException,
+  Injectable,
+  InternalServerErrorException,
+  Logger,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { GoogleAuth } from 'google-auth-library';
 import type { EnvConfig } from '../config/env.validation.js';
@@ -212,11 +217,17 @@ export class GoogleWorkspaceConnector {
     accessToken: string,
     overrides: CmsSourceOverrides = {},
   ): Promise<{
-    knowledgeFolderId: string;
-    progLangFolderId: string;
+    knowledgeFolderId: string | null;
+    progLangFolderId: string | null;
   }> {
-    const explicitKnowledgeId = overrides.knowledgeFolderId?.trim() || undefined;
-    const explicitProgLangId = overrides.progLangFolderId?.trim() || undefined;
+    const explicitKnowledgeId =
+      overrides.knowledgeFolderId?.trim() ||
+      this.configService.get('GOOGLE_DRIVE_KNOWLEDGE_FOLDER_ID', { infer: true })?.trim() ||
+      undefined;
+    const explicitProgLangId =
+      overrides.progLangFolderId?.trim() ||
+      this.configService.get('GOOGLE_DRIVE_PROGLANG_FOLDER_ID', { infer: true })?.trim() ||
+      undefined;
 
     if (explicitKnowledgeId && explicitProgLangId) {
       return {
@@ -228,33 +239,35 @@ export class GoogleWorkspaceConnector {
     const rootFolderId =
       this.configService.get('GOOGLE_DRIVE_ROOT_FOLDER_ID', { infer: true })?.trim() || undefined;
     if (!rootFolderId) {
-      throw new InternalServerErrorException(
-        'GOOGLE_DRIVE_ROOT_FOLDER_ID is not configured. Set GOOGLE_DRIVE_ROOT_FOLDER_ID and share the folder with the Service Account.',
+      this.logger.warn(
+        'GOOGLE_DRIVE_ROOT_FOLDER_ID is not configured; skipping missing Drive folders.',
       );
+      return {
+        knowledgeFolderId: explicitKnowledgeId ?? null,
+        progLangFolderId: explicitProgLangId ?? null,
+      };
     }
 
     const rootChildren = await this.listFolderChildren(rootFolderId, accessToken);
 
     const knowledgeFolderId =
       explicitKnowledgeId ??
-      this.assertUniqueDiscoveryMatch(
+      this.findOptionalFolderMatch(
         rootChildren.filter(
           (entry) => entry.name === 'Knowledge' && entry.mimeType === GOOGLE_FOLDER_MIME,
         ),
         'Knowledge',
-        GOOGLE_FOLDER_MIME,
         rootFolderId,
       );
 
     const progLangFolderId =
       explicitProgLangId ??
-      this.assertUniqueDiscoveryMatch(
+      this.findOptionalFolderMatch(
         rootChildren.filter(
           (entry) =>
             entry.name === 'Programming_Language' && entry.mimeType === GOOGLE_FOLDER_MIME,
         ),
         'Programming_Language',
-        GOOGLE_FOLDER_MIME,
         rootFolderId,
       );
 
@@ -266,12 +279,18 @@ export class GoogleWorkspaceConnector {
     overrides: CmsSourceOverrides = {},
   ): Promise<{
     spreadsheetId: string;
-    knowledgeFolderId: string;
-    progLangFolderId: string;
+    knowledgeFolderId: string | null;
+    progLangFolderId: string | null;
   }> {
     const explicitSheetId = overrides.frameworkSheetId?.trim() || undefined;
-    const explicitKnowledgeId = overrides.knowledgeFolderId?.trim() || undefined;
-    const explicitProgLangId = overrides.progLangFolderId?.trim() || undefined;
+    const explicitKnowledgeId =
+      overrides.knowledgeFolderId?.trim() ||
+      this.configService.get('GOOGLE_DRIVE_KNOWLEDGE_FOLDER_ID', { infer: true })?.trim() ||
+      undefined;
+    const explicitProgLangId =
+      overrides.progLangFolderId?.trim() ||
+      this.configService.get('GOOGLE_DRIVE_PROGLANG_FOLDER_ID', { infer: true })?.trim() ||
+      undefined;
 
     if (explicitSheetId && explicitKnowledgeId && explicitProgLangId) {
       return {
@@ -284,6 +303,16 @@ export class GoogleWorkspaceConnector {
     const rootFolderId =
       this.configService.get('GOOGLE_DRIVE_ROOT_FOLDER_ID', { infer: true })?.trim() || undefined;
     if (!rootFolderId) {
+      if (explicitSheetId) {
+        this.logger.warn(
+          'GOOGLE_DRIVE_ROOT_FOLDER_ID is not configured; proceeding with explicit frameworkSheetId and empty Drive folders.',
+        );
+        return {
+          spreadsheetId: explicitSheetId,
+          knowledgeFolderId: explicitKnowledgeId ?? null,
+          progLangFolderId: explicitProgLangId ?? null,
+        };
+      }
       throw new InternalServerErrorException(
         'GOOGLE_DRIVE_ROOT_FOLDER_ID is not configured. Set GOOGLE_DRIVE_ROOT_FOLDER_ID and share the folder with the Service Account.',
       );
@@ -293,24 +322,22 @@ export class GoogleWorkspaceConnector {
 
     const knowledgeFolderId =
       explicitKnowledgeId ??
-      this.assertUniqueDiscoveryMatch(
+      this.findOptionalFolderMatch(
         rootChildren.filter(
           (entry) => entry.name === 'Knowledge' && entry.mimeType === GOOGLE_FOLDER_MIME,
         ),
         'Knowledge',
-        GOOGLE_FOLDER_MIME,
         rootFolderId,
       );
 
     const progLangFolderId =
       explicitProgLangId ??
-      this.assertUniqueDiscoveryMatch(
+      this.findOptionalFolderMatch(
         rootChildren.filter(
           (entry) =>
             entry.name === 'Programming_Language' && entry.mimeType === GOOGLE_FOLDER_MIME,
         ),
         'Programming_Language',
-        GOOGLE_FOLDER_MIME,
         rootFolderId,
       );
 
@@ -352,6 +379,27 @@ export class GoogleWorkspaceConnector {
       GOOGLE_SPREADSHEET_MIME,
       rootFolderId,
     );
+  }
+
+  private findOptionalFolderMatch(
+    matches: readonly DriveFileEntry[],
+    name: string,
+    rootFolderId: string,
+  ): string | null {
+    if (matches.length === 0) {
+      this.logger.warn(
+        `Drive folder "${name}" not found under root folder "${rootFolderId}". Returning empty nodes for this pillar.`,
+      );
+      return null;
+    }
+    if (matches.length > 1) {
+      throw new BadGatewayException(
+        `Auto-discovery failed: found ${matches.length} duplicate folders named "${name}" under root folder "${rootFolderId}". Remove duplicates before syncing.`,
+      );
+    }
+    const discovered = matches[0]!;
+    this.logger.log(`Auto-discovered "${name}" (${GOOGLE_FOLDER_MIME}) -> id=${discovered.id}`);
+    return discovered.id;
   }
 
   private assertUniqueDiscoveryMatch(
@@ -436,9 +484,13 @@ export class GoogleWorkspaceConnector {
 
   private async fetchDrivePillar(
     pillar: DrivePillar,
-    rootFolderId: string,
+    rootFolderId: string | null,
     accessToken: string,
   ): Promise<ParsedDriveSkillNode[]> {
+    if (!rootFolderId) {
+      this.logger.warn(`Skipping Drive pillar "${pillar}" because folder ID is not configured.`);
+      return [];
+    }
     const nodes: ParsedDriveSkillNode[] = [];
     await this.walkDriveFolder(pillar, rootFolderId, [], accessToken, nodes);
     return nodes;
@@ -470,7 +522,14 @@ export class GoogleWorkspaceConnector {
         continue;
       }
 
-      const contentMd = await this.readDriveFileContent(entry, accessToken);
+      let contentMd: string | null;
+      try {
+        contentMd = await this.readDriveFileContent(entry, accessToken);
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        this.logger.warn(`Skipping Drive file "${entry.name}" due to read error: ${reason}`);
+        continue;
+      }
       if (contentMd === null) {
         continue;
       }
@@ -563,7 +622,7 @@ export class GoogleWorkspaceConnector {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
     if (!response.ok) {
-      throw new InternalServerErrorException(
+      throw new BadGatewayException(
         `Google Workspace readonly GET failed with status ${response.status}`,
       );
     }
@@ -576,7 +635,7 @@ export class GoogleWorkspaceConnector {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
     if (!response.ok) {
-      throw new InternalServerErrorException(
+      throw new BadGatewayException(
         `Google Drive readonly export/download failed with status ${response.status}`,
       );
     }

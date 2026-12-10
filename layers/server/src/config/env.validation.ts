@@ -139,6 +139,8 @@ export const envSchema = z
     TEST_ADMIN_GITHUB_ID: z.string().trim().optional().default(''),
     GITHUB_CLIENT_ID: z.string().optional().default(''),
     GITHUB_CLIENT_SECRET: z.string().optional().default(''),
+    GITHUB_TOKEN: z.string().optional().default(''),
+    GITHUB_TELEMETRY_TOKEN: z.string().optional().default(''),
     GITHUB_CALLBACK_URL: z
       .string()
       .trim()
@@ -172,6 +174,8 @@ export const envSchema = z
     TOKEN_ENCRYPTION_KEY: z.string().optional().default(''),
     GOOGLE_SERVICE_ACCOUNT_JSON_BASE64: z.string().optional().default(''),
     GOOGLE_DRIVE_ROOT_FOLDER_ID: z.string().optional().default(''),
+    GOOGLE_DRIVE_KNOWLEDGE_FOLDER_ID: z.string().optional().default(''),
+    GOOGLE_DRIVE_PROGLANG_FOLDER_ID: z.string().optional().default(''),
     CMS_SYNC_CRON: z
       .string()
       .trim()

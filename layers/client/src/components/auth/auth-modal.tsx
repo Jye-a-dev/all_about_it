@@ -81,6 +81,9 @@ export function AuthSignInPanel({
 
   const [step, setStep] = useState<"email" | "otp">("email");
   const [email, setEmail] = useState("");
+  const [deliveryMode, setDeliveryMode] = useState<"smtp" | "dev_console" | null>(
+    null
+  );
   const [otpChars, setOtpChars] = useState<string[]>(["", "", "", "", "", ""]);
   const [cooldown, setCooldown] = useState(0);
   const [submitting, setSubmitting] = useState(false);
@@ -109,6 +112,7 @@ export function AuthSignInPanel({
     try {
       const res = await requestEmailOtp(normalized);
       setEmail(normalized);
+      setDeliveryMode(res.delivery ?? "smtp");
       setStep("otp");
       setOtpChars(["", "", "", "", "", ""]);
       setCooldown(res.cooldownSeconds || 60);
@@ -174,6 +178,7 @@ export function AuthSignInPanel({
     index: number,
     event: KeyboardEvent<HTMLInputElement>
   ) => {
+    if (typeof event.key !== "string" || !event.key) return;
     if (event.key === "Backspace" && !otpChars[index] && index > 0) {
       otpInputRefs.current[index - 1]?.focus();
     } else if (event.key === "ArrowLeft" && index > 0) {
@@ -314,6 +319,11 @@ export function AuthSignInPanel({
           </div>
 
           <div>
+            <p className="mb-2 rounded-md border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
+              {deliveryMode === "dev_console"
+                ? "Chế độ Dev (chưa cấu hình SMTP): vui lòng lấy mã 6 ký tự trên terminal Server."
+                : "Đã gửi mã xác nhận 6 ký tự tới hộp thư của bạn (kiểm tra cả mục Spam/Quảng cáo)."}
+            </p>
             <span className="mb-2 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
               Mã xác nhận 6 ký tự
             </span>
@@ -390,6 +400,7 @@ export function AuthModal() {
   useEffect(() => {
     if (!isAuthModalOpen) return;
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (typeof event.key !== "string" || !event.key) return;
       if (event.key === "Escape") {
         closeAuthModal();
       }

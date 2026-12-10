@@ -194,6 +194,26 @@ export class RedisService implements OnModuleDestroy {
     return this.client.del(...keys);
   }
 
+  async ttl(key: string): Promise<number> {
+    if (this.shouldUseFallback()) {
+      const entry = this.memoryFallback.get(key);
+      if (!entry) {
+        return -2;
+      }
+      if (entry.expiresAt === null) {
+        return -1;
+      }
+      const remainingMs = entry.expiresAt - Date.now();
+      if (remainingMs <= 0) {
+        this.memoryFallback.delete(key);
+        return -2;
+      }
+      return Math.max(1, Math.ceil(remainingMs / 1000));
+    }
+
+    return this.client.ttl(key);
+  }
+
   async delByPrefix(prefix: string): Promise<number> {
     if (!prefix) {
       return 0;

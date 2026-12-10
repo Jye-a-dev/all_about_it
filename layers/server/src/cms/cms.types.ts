@@ -157,3 +157,48 @@ export interface ValidatedRegistryPayload {
   calculator: ParsedCalculatorRule[];
   skillsTree: ValidatedSkillNode[];
 }
+
+export type SyncDiffEntityType = 'TechStack' | 'SkillNode' | 'Combination';
+
+export interface SyncDiffFieldChange {
+  field: string;
+  oldValue: unknown;
+  newValue: unknown;
+}
+
+export interface SyncDiffAddedItem {
+  entityType: SyncDiffEntityType;
+  slug: string;
+  name: string;
+  layer?: string;
+  sheetTab?: string;
+}
+
+export interface SyncDiffChangedItem {
+  entityType: SyncDiffEntityType;
+  slug: string;
+  name: string;
+  layer?: string;
+  changes: SyncDiffFieldChange[];
+}
+
+export interface SyncDiffRemovedItem {
+  entityType: SyncDiffEntityType;
+  slug: string;
+  name: string;
+  layer?: string;
+}
+
+export interface SyncDiffSummary {
+  addedCount: number;
+  changedCount: number;
+  removedCount: number;
+  unchangedCount: number;
+}
+
+export interface SyncDiffResult {
+  summary: SyncDiffSummary;
+  added: SyncDiffAddedItem[];
+  changed: SyncDiffChangedItem[];
+  removed: SyncDiffRemovedItem[];
+}

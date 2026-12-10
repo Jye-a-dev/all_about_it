@@ -1,8 +1,11 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
 import { Layers, RefreshCw } from "lucide-react";
 import { APP_COPY, ERROR_PAGES_COPY } from "@/constants/copy";
+
+const CHUNK_RELOAD_STORAGE_KEY = "allaboutit_chunk_reload_at";
 
 export default function GlobalErrorPage({
   error,
@@ -11,6 +14,30 @@ export default function GlobalErrorPage({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  useEffect(() => {
+    const message = error.message || "";
+    const isChunkErr =
+      error.name === "ChunkLoadError" ||
+      /Loading chunk .* failed|ChunkLoadError|Failed to fetch dynamically imported module/i.test(
+        message
+      );
+    if (typeof window !== "undefined" && isChunkErr) {
+      try {
+        const lastReload = Number(
+          window.sessionStorage.getItem(CHUNK_RELOAD_STORAGE_KEY) || "0"
+        );
+        if (Date.now() - lastReload > 15000) {
+          window.sessionStorage.setItem(
+            CHUNK_RELOAD_STORAGE_KEY,
+            String(Date.now())
+          );
+          window.location.reload();
+        }
+      } catch {
+        // Ignore sessionStorage restrictions.
+      }
+    }
+  }, [error]);
   return (
     <html lang="vi" className="h-full antialiased">
       <body className="flex min-h-screen flex-col bg-zinc-50 text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100">

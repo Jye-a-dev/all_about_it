@@ -93,7 +93,7 @@ describe("DevToolsGuard", () => {
     expect(screen.getByTestId("devtools-guard-curtain")).toBeInTheDocument();
   });
 
-  it("detects suspicious window dimension delta on resize", () => {
+  it("does NOT blank screen on window resize or DPI/split-screen dimension delta even when enabled", () => {
     process.env.NEXT_PUBLIC_DEVTOOLS_GUARD = "true";
 
     render(
@@ -104,11 +104,53 @@ describe("DevToolsGuard", () => {
 
     Object.defineProperty(window, "innerWidth", {
       configurable: true,
-      value: 900,
+      value: 700,
     });
     fireEvent(window, new Event("resize"));
 
-    expect(screen.queryByText("Protected Content")).not.toBeInTheDocument();
-    expect(screen.getByTestId("devtools-guard-curtain")).toBeInTheDocument();
+    expect(screen.getByText("Protected Content")).toBeInTheDocument();
+    expect(screen.queryByTestId("devtools-guard-curtain")).not.toBeInTheDocument();
+  });
+
+  it("does NOT throw TypeError when synthetic keydown event has undefined key (Autofill/IME)", () => {
+    process.env.NEXT_PUBLIC_DEVTOOLS_GUARD = "true";
+
+    render(
+      <DevToolsGuard>
+        <input aria-label="email-input" />
+      </DevToolsGuard>
+    );
+
+    const syntheticEvent = new Event("keydown", { bubbles: true, cancelable: true });
+    expect(() => window.dispatchEvent(syntheticEvent)).not.toThrow();
+    expect(screen.queryByTestId("devtools-guard-curtain")).not.toBeInTheDocument();
+  });
+
+  it("does NOT block basic editing shortcuts inside input elements", () => {
+    process.env.NEXT_PUBLIC_DEVTOOLS_GUARD = "true";
+
+    render(
+      <DevToolsGuard>
+        <input aria-label="email-input" />
+      </DevToolsGuard>
+    );
+
+    const input = screen.getByLabelText("email-input");
+    for (const init of [
+      { key: "a", ctrlKey: true },
+      { key: "c", ctrlKey: true },
+      { key: "v", ctrlKey: true },
+      { key: "x", ctrlKey: true },
+      { key: "Backspace" },
+      { key: "Enter" },
+    ]) {
+      const evt = new KeyboardEvent("keydown", {
+        ...init,
+        bubbles: true,
+        cancelable: true,
+      });
+      input.dispatchEvent(evt);
+      expect(evt.defaultPrevented).toBe(false);
+    }
   });
 });

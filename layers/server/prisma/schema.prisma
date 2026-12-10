@@ -30,6 +30,7 @@ enum SyncSource {
 }
 
 enum SyncStatus {
+  RUNNING
   SUCCESS
   FAILED
   ROLLED_BACK

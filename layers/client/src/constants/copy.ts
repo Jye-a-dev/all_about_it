@@ -471,6 +471,23 @@ export const ADMIN_COPY = {
         field: "Trường (Field)",
         message: "Chi tiết lỗi",
       },
+      diffModal: {
+        title: "Xem trước Thay đổi Đồng bộ CMS (Diff Preview)",
+        subtitle:
+          "Kiểm tra danh sách bản ghi sẽ được thêm mới, cập nhật hoặc ngừng kích hoạt trước khi ghi chính thức vào PostgreSQL & Redis.",
+        errorTitle: "Không thể đồng bộ do phát hiện lỗi dữ liệu nguồn (422)",
+        addedLabel: "Adding (Thêm mới)",
+        changedLabel: "Changing (Cập nhật)",
+        removedLabel: "Removing (Ngừng kích hoạt)",
+        unchangedLabel: "Không đổi",
+        emptyAdded: "Không có bản ghi thêm mới.",
+        emptyChanged: "Không có bản ghi cập nhật.",
+        emptyRemoved: "Không có bản ghi bị ngừng kích hoạt.",
+        confirmButton: "Xác nhận Đồng bộ (Confirm Sync)",
+        confirmingButton: "Đang ghi dữ liệu...",
+        cancelButton: "Hủy bỏ",
+        closeAriaLabel: "Đóng hộp thoại xem trước đồng bộ",
+      },
     },
     telemetry: {
       heading: "Đồng bộ GitHub Telemetry",

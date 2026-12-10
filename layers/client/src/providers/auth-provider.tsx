@@ -129,6 +129,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
 
     if (isCallbackRoute) {
+      Promise.resolve().then(() => {
+        if (active) setIsLoading(false);
+      });
       return () => {
         active = false;
         setUnauthorizedHandler(null);

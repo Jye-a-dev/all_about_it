@@ -2,10 +2,22 @@
 
 import { useEffect } from "react";
 import Link from "next/link";
-import { Home, RotateCcw } from "lucide-react";
+import { Home, RefreshCw, RotateCcw } from "lucide-react";
 import { MinimalShell } from "@/components/layout/minimal-shell";
 import { Button } from "@/components/ui/button";
 import { ERROR_PAGES_COPY } from "@/constants/copy";
+
+const CHUNK_RELOAD_STORAGE_KEY = "allaboutit_chunk_reload_at";
+
+function isChunkLoadError(error: Error): boolean {
+  const message = error.message || "";
+  return (
+    error.name === "ChunkLoadError" ||
+    /Loading chunk .* failed|ChunkLoadError|Failed to fetch dynamically imported module/i.test(
+      message
+    )
+  );
+}
 
 export default function ErrorPage({
   error,
@@ -17,6 +29,22 @@ export default function ErrorPage({
   useEffect(() => {
     if (error.digest) {
       console.error("Error boundary triggered:", error.digest);
+    }
+    if (typeof window !== "undefined" && isChunkLoadError(error)) {
+      try {
+        const lastReload = Number(
+          window.sessionStorage.getItem(CHUNK_RELOAD_STORAGE_KEY) || "0"
+        );
+        if (Date.now() - lastReload > 15000) {
+          window.sessionStorage.setItem(
+            CHUNK_RELOAD_STORAGE_KEY,
+            String(Date.now())
+          );
+          window.location.reload();
+        }
+      } catch {
+        // Ignore sessionStorage restrictions.
+      }
     }
   }, [error]);
 
@@ -41,6 +69,16 @@ export default function ErrorPage({
           >
             <RotateCcw className="h-4 w-4" />
             <span>{ERROR_PAGES_COPY.e500.retryLabel}</span>
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => window.location.reload()}
+            className="min-h-11 flex-1 gap-2"
+          >
+            <RefreshCw className="h-4 w-4" />
+            <span>Tải lại trang</span>
           </Button>
 
           <Link href="/" className="flex-1">
