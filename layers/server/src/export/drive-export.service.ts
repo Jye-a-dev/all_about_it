@@ -118,11 +118,12 @@ export class DriveExportService {
     if (configured) {
       return configured;
     }
-    const clientPortalUrl = (
-      this.configService.get('CLIENT_PORTAL_URL', { infer: true }) ?? 'http://localhost:5000'
-    )
+    const clientPortalUrl = (this.configService.get('CLIENT_PORTAL_URL', { infer: true }) ?? '')
       .trim()
       .replace(/\/+$/, '');
+    if (!clientPortalUrl) {
+      throw new InternalServerErrorException('CLIENT_PORTAL_URL is not configured');
+    }
     return `${clientPortalUrl}/presets`;
   }
 
