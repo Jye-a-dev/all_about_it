@@ -1,6 +1,27 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Role } from '@prisma/client';
-import { IsEmail, IsOptional, IsString, Length, Matches, MaxLength, MinLength } from 'class-validator';
+import { Transform } from 'class-transformer';
+import {
+  IsBoolean,
+  IsEmail,
+  IsOptional,
+  IsString,
+  Length,
+  Matches,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
+
+function parseOptionalBoolean({ value }: { value: unknown }): unknown {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'string') {
+    const lower = value.trim().toLowerCase();
+    if (lower === 'true' || lower === '1') return true;
+    if (lower === 'false' || lower === '0') return false;
+  }
+  return value;
+}
 
 export class LoginDto {
   @ApiPropertyOptional({
@@ -38,6 +59,15 @@ export class LoginDto {
   @IsString()
   @MinLength(1)
   password?: string;
+
+  @ApiPropertyOptional({
+    description: 'Persist session across browser restarts (30d vs 24h refresh token)',
+    default: true,
+  })
+  @IsOptional()
+  @Transform(parseOptionalBoolean)
+  @IsBoolean()
+  rememberMe?: boolean;
 }
 
 export class RefreshTokenDto {
@@ -77,6 +107,15 @@ export class OAuthRedirectQueryDto {
   @IsString()
   @MaxLength(256)
   redirect?: string;
+
+  @ApiPropertyOptional({
+    description: 'Persist session across browser restarts (30d vs 24h refresh token)',
+    default: true,
+  })
+  @IsOptional()
+  @Transform(parseOptionalBoolean)
+  @IsBoolean()
+  rememberMe?: boolean;
 }
 
 export class OAuthCallbackQueryDto {
@@ -169,6 +208,25 @@ export class EmailOtpVerifyDto {
     message: 'Confirmation code must be exactly 6 alphanumeric characters',
   })
   code!: string;
+
+  @ApiPropertyOptional({
+    description: 'Persist session across browser restarts (30d vs 24h refresh token)',
+    default: true,
+  })
+  @IsOptional()
+  @Transform(parseOptionalBoolean)
+  @IsBoolean()
+  rememberMe?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'Optional display name / username when registering a new account',
+    example: 'nguyen_dev',
+  })
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(64)
+  displayName?: string;
 }
 
 export class EmailOtpRequestResponseDto {

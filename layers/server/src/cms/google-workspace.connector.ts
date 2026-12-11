@@ -18,12 +18,17 @@ import {
 } from './cms.constants.js';
 import type {
   CmsSourceOverrides,
+  CmsSyncScopeFilter,
+  DriveFolderKey,
   DrivePillar,
   ParsedCombinationRow,
   ParsedDriveSkillNode,
   ParsedNoteData,
   ParsedTechStackRow,
   RawCmsExtraction,
+  SyncSourceDriveFileInfo,
+  SyncSourcesResponse,
+  SyncSourceTabInfo,
 } from './cms.types.js';
 import {
   parseCalculatorSheet,
@@ -32,6 +37,12 @@ import {
   parseTechStackSheet,
   parseTutorialSheet,
 } from './google-sheets.parser.js';
+import {
+  extractWorkbookTabsFromXlsx,
+  parseKnowledgeSpreadsheetToNodes,
+  parseProgrammingLanguageWorkbook,
+  type WorkbookTabRows,
+} from './programming-language.parser.js';
 
 interface ServiceAccountCredentials {
   client_email: string;
@@ -40,9 +51,13 @@ interface ServiceAccountCredentials {
 }
 
 interface SheetsMetadataResponse {
+  properties?: {
+    title?: string;
+  };
   sheets?: Array<{
     properties?: {
       title?: string;
+      index?: number;
     };
   }>;
 }
@@ -66,6 +81,7 @@ interface DriveListResponse {
 const GOOGLE_DOC_MIME = 'application/vnd.google-apps.document';
 const GOOGLE_FOLDER_MIME = 'application/vnd.google-apps.folder';
 const GOOGLE_SPREADSHEET_MIME = 'application/vnd.google-apps.spreadsheet';
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 export interface DriveFrontmatterMetadata {
   byColor: string | null;
@@ -122,61 +138,121 @@ export class GoogleWorkspaceConnector {
 
   constructor(private readonly configService: ConfigService<EnvConfig, true>) {}
 
-  async fetchAll(overrides: CmsSourceOverrides = {}): Promise<RawCmsExtraction> {
+  async listAvailableSources(
+    overrides: CmsSourceOverrides = {},
+  ): Promise<SyncSourcesResponse> {
     const accessToken = await this.getReadonlyAccessToken();
     const { spreadsheetId, knowledgeFolderId, progLangFolderId } = await this.resolveSourceIds(
       accessToken,
       overrides,
     );
-    const availableTabs = await this.fetchSpreadsheetTabTitles(spreadsheetId, accessToken);
-    const activeTabSet = new Set(availableTabs.filter((title) => !title.startsWith('_')));
+
+    const [spreadsheetMeta, knowledgeFiles, progLangFiles] = await Promise.all([
+      this.fetchSpreadsheetMetadata(spreadsheetId, accessToken),
+      knowledgeFolderId
+        ? this.listDrivePillarFiles(knowledgeFolderId, accessToken)
+        : Promise.resolve([]),
+      progLangFolderId
+        ? this.listDrivePillarFiles(progLangFolderId, accessToken)
+        : Promise.resolve([]),
+    ]);
+
+    return {
+      spreadsheet: {
+        id: spreadsheetId,
+        title: spreadsheetMeta.title,
+        tabs: spreadsheetMeta.tabs,
+      },
+      drive: {
+        folders: [
+          {
+            key: 'knowledge',
+            id: knowledgeFolderId ?? '',
+            name: 'Knowledge',
+            files: knowledgeFiles,
+          },
+          {
+            key: 'programming_language',
+            id: progLangFolderId ?? '',
+            name: 'Programming_Language',
+            files: progLangFiles,
+          },
+        ],
+      },
+    };
+  }
+
+  async fetchAll(
+    overrides: CmsSourceOverrides = {},
+    scopeFilter: CmsSyncScopeFilter = {},
+  ): Promise<RawCmsExtraction> {
+    const accessToken = await this.getReadonlyAccessToken();
+    const { spreadsheetId, knowledgeFolderId, progLangFolderId } = await this.resolveSourceIds(
+      accessToken,
+      overrides,
+    );
+
+    const hasSheetTabFilter = scopeFilter.sheetTabs !== undefined;
+    const requestedTabSet = hasSheetTabFilter ? new Set(scopeFilter.sheetTabs) : null;
+    const shouldFetchSheets = !hasSheetTabFilter || (requestedTabSet?.size ?? 0) > 0;
 
     const techStacks: ParsedTechStackRow[] = [];
     const tabsRead: string[] = [];
-
-    for (const tab of TECH_STACK_TABS) {
-      if (!activeTabSet.has(tab)) {
-        continue;
-      }
-      const rows = await this.fetchSheetValues(spreadsheetId, tab, accessToken);
-      techStacks.push(...parseTechStackSheet(tab, rows));
-      tabsRead.push(tab);
-    }
-
     let combinations: ParsedCombinationRow[] = [];
-    if (activeTabSet.has(COMBINATION_TAB)) {
-      const rows = await this.fetchSheetValues(spreadsheetId, COMBINATION_TAB, accessToken);
-      combinations = parseCombinationSheet(rows, COMBINATION_TAB);
-      tabsRead.push(COMBINATION_TAB);
-    }
-
     let note: ParsedNoteData = { colors: [], terms: [] };
-    if (activeTabSet.has(NOTE_TAB)) {
-      const rows = await this.fetchSheetValues(spreadsheetId, NOTE_TAB, accessToken);
-      note = parseNoteSheet(rows);
-      tabsRead.push(NOTE_TAB);
-    }
+    let tutorial: RawCmsExtraction['tutorial'] = [];
+    let calculator: RawCmsExtraction['calculator'] = [];
 
-    const tutorial = activeTabSet.has(TUTORIAL_TAB)
-      ? parseTutorialSheet(await this.fetchSheetValues(spreadsheetId, TUTORIAL_TAB, accessToken))
-      : [];
-    if (activeTabSet.has(TUTORIAL_TAB)) {
-      tabsRead.push(TUTORIAL_TAB);
-    }
+    if (shouldFetchSheets) {
+      const availableTabs = await this.fetchSpreadsheetTabTitles(spreadsheetId, accessToken);
+      const activeTabSet = new Set(
+        availableTabs.filter(
+          (title) => !title.startsWith('_') && (!requestedTabSet || requestedTabSet.has(title)),
+        ),
+      );
 
-    const calculator = activeTabSet.has(CALCULATOR_TAB)
-      ? parseCalculatorSheet(
+      for (const tab of TECH_STACK_TABS) {
+        if (!activeTabSet.has(tab)) {
+          continue;
+        }
+        const rows = await this.fetchSheetValues(spreadsheetId, tab, accessToken);
+        techStacks.push(...parseTechStackSheet(tab, rows));
+        tabsRead.push(tab);
+      }
+
+      if (activeTabSet.has(COMBINATION_TAB)) {
+        const rows = await this.fetchSheetValues(spreadsheetId, COMBINATION_TAB, accessToken);
+        combinations = parseCombinationSheet(rows, COMBINATION_TAB);
+        tabsRead.push(COMBINATION_TAB);
+      }
+
+      if (activeTabSet.has(NOTE_TAB)) {
+        const rows = await this.fetchSheetValues(spreadsheetId, NOTE_TAB, accessToken);
+        note = parseNoteSheet(rows);
+        tabsRead.push(NOTE_TAB);
+      }
+
+      if (activeTabSet.has(TUTORIAL_TAB)) {
+        tutorial = parseTutorialSheet(
+          await this.fetchSheetValues(spreadsheetId, TUTORIAL_TAB, accessToken),
+        );
+        tabsRead.push(TUTORIAL_TAB);
+      }
+
+      if (activeTabSet.has(CALCULATOR_TAB)) {
+        calculator = parseCalculatorSheet(
           await this.fetchSheetValues(spreadsheetId, CALCULATOR_TAB, accessToken),
-        )
-      : [];
-    if (activeTabSet.has(CALCULATOR_TAB)) {
-      tabsRead.push(CALCULATOR_TAB);
+        );
+        tabsRead.push(CALCULATOR_TAB);
+      }
     }
 
-    const [knowledgeNodes, progLangNodes] = await Promise.all([
-      this.fetchDrivePillar('Knowledge', knowledgeFolderId, accessToken),
-      this.fetchDrivePillar('Programming_Language', progLangFolderId, accessToken),
-    ]);
+    const driveNodes = await this.fetchFilteredDrivePillars(
+      knowledgeFolderId,
+      progLangFolderId,
+      accessToken,
+      scopeFilter,
+    );
 
     return {
       techStacks,
@@ -184,7 +260,7 @@ export class GoogleWorkspaceConnector {
       note,
       tutorial,
       calculator,
-      skillNodes: [...knowledgeNodes, ...progLangNodes],
+      skillNodes: driveNodes,
       metadata: {
         spreadsheetId,
         tabsRead,
@@ -195,6 +271,7 @@ export class GoogleWorkspaceConnector {
 
   async fetchDriveOnly(
     overrides: CmsSourceOverrides = {},
+    scopeFilter: CmsSyncScopeFilter = {},
   ): Promise<{ skillNodes: ParsedDriveSkillNode[]; fetchedAt: string }> {
     const accessToken = await this.getReadonlyAccessToken();
     const { knowledgeFolderId, progLangFolderId } = await this.resolveDriveFolderIds(
@@ -202,13 +279,15 @@ export class GoogleWorkspaceConnector {
       overrides,
     );
 
-    const [knowledgeNodes, progLangNodes] = await Promise.all([
-      this.fetchDrivePillar('Knowledge', knowledgeFolderId, accessToken),
-      this.fetchDrivePillar('Programming_Language', progLangFolderId, accessToken),
-    ]);
+    const skillNodes = await this.fetchFilteredDrivePillars(
+      knowledgeFolderId,
+      progLangFolderId,
+      accessToken,
+      scopeFilter,
+    );
 
     return {
-      skillNodes: [...knowledgeNodes, ...progLangNodes],
+      skillNodes,
       fetchedAt: new Date().toISOString(),
     };
   }
@@ -460,6 +539,28 @@ export class GoogleWorkspaceConnector {
     return token;
   }
 
+  private async fetchSpreadsheetMetadata(
+    spreadsheetId: string,
+    accessToken: string,
+  ): Promise<{ title: string; tabs: SyncSourceTabInfo[] }> {
+    const url = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}?fields=properties.title,sheets.properties(title,index)`;
+    const data = await this.googleGetJson<SheetsMetadataResponse>(url, accessToken);
+    const tabs: SyncSourceTabInfo[] = [];
+    for (const [idx, sheet] of (data.sheets ?? []).entries()) {
+      const title = sheet.properties?.title;
+      if (typeof title === 'string' && title.length > 0 && !title.startsWith('_')) {
+        tabs.push({
+          name: title,
+          index: typeof sheet.properties?.index === 'number' ? sheet.properties.index : idx,
+        });
+      }
+    }
+    return {
+      title: data.properties?.title?.trim() || 'Framework',
+      tabs,
+    };
+  }
+
   private async fetchSpreadsheetTabTitles(
     spreadsheetId: string,
     accessToken: string,
@@ -469,6 +570,96 @@ export class GoogleWorkspaceConnector {
     return (data.sheets ?? [])
       .map((sheet) => sheet.properties?.title)
       .filter((title): title is string => typeof title === 'string' && title.length > 0);
+  }
+
+  private async fetchFilteredDrivePillars(
+    knowledgeFolderId: string | null,
+    progLangFolderId: string | null,
+    accessToken: string,
+    scopeFilter: CmsSyncScopeFilter,
+  ): Promise<ParsedDriveSkillNode[]> {
+    const hasDriveFilter =
+      scopeFilter.driveFolderKeys !== undefined || scopeFilter.driveFileIds !== undefined;
+    if (!hasDriveFilter) {
+      const [knowledgeNodes, progLangNodes] = await Promise.all([
+        this.fetchDrivePillar('Knowledge', knowledgeFolderId, accessToken),
+        this.fetchDrivePillar('Programming_Language', progLangFolderId, accessToken),
+      ]);
+      return [...knowledgeNodes, ...progLangNodes];
+    }
+
+    const folderKeySet = new Set<DriveFolderKey>(scopeFilter.driveFolderKeys ?? []);
+    const fileIdSet = new Set<string>(scopeFilter.driveFileIds ?? []);
+
+    const includeKnowledgeAll = folderKeySet.has('knowledge');
+    const includeProgLangAll = folderKeySet.has('programming_language');
+
+    if (!includeKnowledgeAll && !includeProgLangAll && fileIdSet.size === 0) {
+      return [];
+    }
+
+    const [knowledgeNodes, progLangNodes] = await Promise.all([
+      includeKnowledgeAll || fileIdSet.size > 0
+        ? this.fetchDrivePillar(
+            'Knowledge',
+            knowledgeFolderId,
+            accessToken,
+            includeKnowledgeAll ? null : fileIdSet,
+          )
+        : Promise.resolve([]),
+      includeProgLangAll || fileIdSet.size > 0
+        ? this.fetchDrivePillar(
+            'Programming_Language',
+            progLangFolderId,
+            accessToken,
+            includeProgLangAll ? null : fileIdSet,
+          )
+        : Promise.resolve([]),
+    ]);
+
+    return [...knowledgeNodes, ...progLangNodes];
+  }
+
+  private async listDrivePillarFiles(
+    rootFolderId: string,
+    accessToken: string,
+  ): Promise<SyncSourceDriveFileInfo[]> {
+    const files: SyncSourceDriveFileInfo[] = [];
+    await this.collectDriveFiles(rootFolderId, [], accessToken, files);
+    return files;
+  }
+
+  private async collectDriveFiles(
+    folderId: string,
+    categorySegments: readonly string[],
+    accessToken: string,
+    accumulator: SyncSourceDriveFileInfo[],
+  ): Promise<void> {
+    const entries = await this.listFolderChildren(folderId, accessToken);
+    for (const entry of entries) {
+      if (entry.name.startsWith('_') || entry.name.startsWith('.')) {
+        continue;
+      }
+      if (entry.mimeType === GOOGLE_FOLDER_MIME) {
+        await this.collectDriveFiles(
+          entry.id,
+          [...categorySegments, entry.name],
+          accessToken,
+          accumulator,
+        );
+        continue;
+      }
+      if (!this.isSupportedDriveFile(entry)) {
+        continue;
+      }
+      const displayName =
+        categorySegments.length > 0 ? [...categorySegments, entry.name].join('/') : entry.name;
+      accumulator.push({
+        id: entry.id,
+        name: displayName,
+        mimeType: entry.mimeType,
+      });
+    }
   }
 
   private async fetchSheetValues(
@@ -486,13 +677,14 @@ export class GoogleWorkspaceConnector {
     pillar: DrivePillar,
     rootFolderId: string | null,
     accessToken: string,
+    allowedFileIds: ReadonlySet<string> | null = null,
   ): Promise<ParsedDriveSkillNode[]> {
     if (!rootFolderId) {
       this.logger.warn(`Skipping Drive pillar "${pillar}" because folder ID is not configured.`);
       return [];
     }
     const nodes: ParsedDriveSkillNode[] = [];
-    await this.walkDriveFolder(pillar, rootFolderId, [], accessToken, nodes);
+    await this.walkDriveFolder(pillar, rootFolderId, [], accessToken, nodes, allowedFileIds);
     return nodes;
   }
 
@@ -502,6 +694,7 @@ export class GoogleWorkspaceConnector {
     categorySegments: readonly string[],
     accessToken: string,
     accumulator: ParsedDriveSkillNode[],
+    allowedFileIds: ReadonlySet<string> | null = null,
   ): Promise<void> {
     const entries = await this.listFolderChildren(folderId, accessToken);
     let sortIndex = 0;
@@ -518,7 +711,39 @@ export class GoogleWorkspaceConnector {
           [...categorySegments, entry.name],
           accessToken,
           accumulator,
+          allowedFileIds,
         );
+        continue;
+      }
+
+      if (allowedFileIds && !allowedFileIds.has(entry.id)) {
+        continue;
+      }
+
+      if (this.isSpreadsheetDriveFile(entry)) {
+        try {
+          const tabs = await this.readDriveSpreadsheetTabs(entry, accessToken);
+          const category = categorySegments[0] ?? 'General';
+          const parsedNodes =
+            pillar === 'Programming_Language'
+              ? parseProgrammingLanguageWorkbook({
+                  pillar,
+                  language: category,
+                  fileName: entry.name,
+                  tabs,
+                })
+              : parseKnowledgeSpreadsheetToNodes({
+                  category,
+                  fileName: entry.name,
+                  tabs,
+                });
+          accumulator.push(...parsedNodes);
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : String(error);
+          this.logger.warn(
+            `Skipping Drive spreadsheet "${entry.name}" due to read error: ${reason}`,
+          );
+        }
         continue;
       }
 
@@ -585,6 +810,47 @@ export class GoogleWorkspaceConnector {
     return allFiles;
   }
 
+  private isSpreadsheetDriveFile(entry: DriveFileEntry): boolean {
+    return (
+      entry.mimeType === GOOGLE_SPREADSHEET_MIME ||
+      entry.mimeType === XLSX_MIME ||
+      /\.xlsx$/i.test(entry.name)
+    );
+  }
+
+  private isSupportedDriveFile(entry: DriveFileEntry): boolean {
+    if (entry.mimeType === GOOGLE_DOC_MIME || this.isSpreadsheetDriveFile(entry)) {
+      return true;
+    }
+    return (
+      entry.mimeType === 'text/markdown' ||
+      entry.mimeType === 'text/plain' ||
+      /\.(md|txt)$/i.test(entry.name)
+    );
+  }
+
+  private async readDriveSpreadsheetTabs(
+    entry: DriveFileEntry,
+    accessToken: string,
+  ): Promise<WorkbookTabRows[]> {
+    if (entry.mimeType === GOOGLE_SPREADSHEET_MIME) {
+      const tabTitles = await this.fetchSpreadsheetTabTitles(entry.id, accessToken);
+      const tabs: WorkbookTabRows[] = [];
+      for (const tabTitle of tabTitles) {
+        if (tabTitle.startsWith('_')) {
+          continue;
+        }
+        const rows = await this.fetchSheetValues(entry.id, tabTitle, accessToken);
+        tabs.push({ name: tabTitle, rows });
+      }
+      return tabs;
+    }
+
+    const mediaUrl = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(entry.id)}?alt=media&supportsAllDrives=true`;
+    const buffer = await this.googleGetBuffer(mediaUrl, accessToken);
+    return extractWorkbookTabsFromXlsx(buffer);
+  }
+
   private async readDriveFileContent(
     entry: DriveFileEntry,
     accessToken: string,
@@ -603,11 +869,7 @@ export class GoogleWorkspaceConnector {
       return this.googleGetText(txtUrl, accessToken);
     }
 
-    const isPlainOrMarkdown =
-      entry.mimeType === 'text/markdown' ||
-      entry.mimeType === 'text/plain' ||
-      /\.(md|txt)$/i.test(entry.name);
-    if (!isPlainOrMarkdown) {
+    if (!this.isSupportedDriveFile(entry)) {
       this.logger.warn(`Skipping unsupported/binary Drive file "${entry.name}" (${entry.mimeType})`);
       return null;
     }
@@ -640,5 +902,19 @@ export class GoogleWorkspaceConnector {
       );
     }
     return response.text();
+  }
+
+  private async googleGetBuffer(url: string, accessToken: string): Promise<Buffer> {
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!response.ok) {
+      throw new BadGatewayException(
+        `Google Drive readonly binary download failed with status ${response.status}`,
+      );
+    }
+    const arrayBuffer = await response.arrayBuffer();
+    return Buffer.from(arrayBuffer);
   }
 }

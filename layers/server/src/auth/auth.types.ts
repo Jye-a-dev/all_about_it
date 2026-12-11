@@ -7,6 +7,7 @@ export interface JwtPayload {
   role: Role;
   jti: string;
   type: 'access' | 'refresh';
+  rememberMe?: boolean;
   iat?: number;
   exp?: number;
 }

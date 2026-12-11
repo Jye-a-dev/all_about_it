@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Layers } from "lucide-react";
+import { BrandLogo } from "@/components/ui/brand-logo";
 import { APP_COPY } from "@/constants/copy";
 import { useAuth } from "@/providers/auth-provider";
 
@@ -12,15 +12,7 @@ export function Footer() {
     <footer className="border-t border-zinc-200 bg-zinc-50/50 py-10 text-xs text-zinc-600 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-400">
       <div className="mx-auto grid max-w-6xl gap-8 px-4 sm:grid-cols-3 sm:px-6">
         <div className="space-y-2.5">
-          <Link
-            href="/"
-            className="inline-flex items-center gap-2 text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-100"
-          >
-            <span className="flex h-6 w-6 items-center justify-center rounded border border-zinc-300 bg-white dark:border-zinc-700 dark:bg-zinc-900">
-              <Layers className="h-3.5 w-3.5 text-zinc-800 dark:text-zinc-200" />
-            </span>
-            <span>{APP_COPY.brandName}</span>
-          </Link>
+          <BrandLogo variant="full" size="md" />
           <p className="max-w-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
             {APP_COPY.footer.tagline}
           </p>
@@ -41,10 +33,18 @@ export function Footer() {
             </li>
             <li>
               <Link
-                href="/learn/skill-tree"
+                href="/programing_language"
                 className="inline-flex min-h-9 items-center transition-colors hover:text-zinc-900 dark:hover:text-zinc-100"
               >
                 {APP_COPY.footer.links.skillTree}
+              </Link>
+            </li>
+            <li>
+              <Link
+                href="/framework"
+                className="inline-flex min-h-9 items-center transition-colors hover:text-zinc-900 dark:hover:text-zinc-100"
+              >
+                {APP_COPY.footer.links.framework}
               </Link>
             </li>
             <li>
@@ -58,10 +58,10 @@ export function Footer() {
             {isAuthenticated ? (
               <li>
                 <Link
-                  href="/presets"
+                  href="/user"
                   className="inline-flex min-h-9 items-center transition-colors hover:text-zinc-900 dark:hover:text-zinc-100"
                 >
-                  {APP_COPY.footer.links.presets}
+                  {APP_COPY.footer.links.workspace}
                 </Link>
               </li>
             ) : null}
@@ -75,7 +75,7 @@ export function Footer() {
           <ul className="space-y-1">
             <li>
               <Link
-                href="/learn/skill-tree"
+                href="/programing_language"
                 className="inline-flex min-h-9 items-center transition-colors hover:text-zinc-900 dark:hover:text-zinc-100"
               >
                 {APP_COPY.footer.links.guide}

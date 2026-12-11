@@ -41,3 +41,13 @@ export const RESERVED_PORTS = new Set<number>([7000, 8000, 9000]);
 export const CORE_WEB_API_LAYERS = new Set<string>(['client', 'server', 'ai']);
 
 export const DRIVE_PILLARS = ['Knowledge', 'Programming_Language'] as const;
+
+export const PROGRAMMING_LANGUAGE_LEVELS = [
+  'Starter',
+  'Better',
+  'Intermediate',
+  'Welldone',
+  'Master',
+] as const;
+
+export const PROGRAMMING_LANGUAGE_SKIP_TABS = new Set<string>(['introduction', 'path']);

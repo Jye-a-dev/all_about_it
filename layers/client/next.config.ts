@@ -11,6 +11,15 @@ const nextConfig: NextConfig = {
   experimental: {
     proxyTimeout: 180000,
   },
+  async redirects() {
+    return [
+      {
+        source: "/learn/skill-tree",
+        destination: "/programing_language",
+        permanent: true,
+      },
+    ];
+  },
   async headers() {
     const isDev = process.env.NODE_ENV !== "production";
     return [

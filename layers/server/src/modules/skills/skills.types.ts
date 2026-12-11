@@ -6,8 +6,10 @@ export interface CachedSkillNode {
   title: string;
   byColor: string | null;
   sourcePath: string | null;
+  contentMd?: string;
   parentId: string | null;
   sortOrder: number;
+  isAdminEdited?: boolean;
 }
 
 export interface CachedUserProgressItem {
@@ -28,7 +30,34 @@ export interface SkillTreeNode {
   sortOrder: number;
   completed: boolean;
   updatedAt: string | null;
+  level?: string | null;
+  topic?: string | null;
+  summary?: string | null;
+  practiceNote?: string | null;
+  referenceUrl?: string | null;
+  orderIndex?: number | null;
+  isAdminEdited?: boolean;
   children: SkillTreeNode[];
+}
+
+export interface SkillNodeDetail {
+  id: string;
+  slug: string;
+  pillar: string;
+  category: string;
+  title: string;
+  byColor: string | null;
+  sourcePath: string | null;
+  contentMd: string;
+  parentId: string | null;
+  sortOrder: number;
+  level?: string | null;
+  topic?: string | null;
+  summary?: string | null;
+  practiceNote?: string | null;
+  referenceUrl?: string | null;
+  orderIndex?: number | null;
+  isAdminEdited?: boolean;
 }
 
 export interface SkillProgressSummary {

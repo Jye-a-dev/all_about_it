@@ -72,7 +72,10 @@ export class AuthController {
     @Query() query: OAuthRedirectQueryDto,
     @Res() res: Response,
   ): Promise<void> {
-    const url = await this.authService.createGitHubAuthorizeUrl(query.redirect);
+    const url = await this.authService.createGitHubAuthorizeUrl(
+      query.redirect,
+      query.rememberMe ?? true,
+    );
     res.redirect(302, url);
   }
 
@@ -102,7 +105,10 @@ export class AuthController {
     @Query() query: OAuthRedirectQueryDto,
     @Res() res: Response,
   ): Promise<void> {
-    const url = await this.authService.createGoogleAuthorizeUrl(query.redirect);
+    const url = await this.authService.createGoogleAuthorizeUrl(
+      query.redirect,
+      query.rememberMe ?? true,
+    );
     res.redirect(302, url);
   }
 
@@ -155,7 +161,10 @@ export class AuthController {
   @ApiResponse({ status: 429, description: 'Too many failed verification attempts' })
   async verifyEmailCode(@Body() dto: EmailOtpVerifyDto): Promise<AuthTokensResponse> {
     const verifiedEmail = await this.emailOtpService.verifyCode(dto.email, dto.code);
-    return this.authService.loginWithVerifiedEmail(verifiedEmail);
+    return this.authService.loginWithVerifiedEmail(verifiedEmail, {
+      rememberMe: dto.rememberMe ?? true,
+      displayName: dto.displayName,
+    });
   }
 
   @Public()

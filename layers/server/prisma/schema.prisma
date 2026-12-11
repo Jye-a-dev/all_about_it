@@ -86,8 +86,14 @@ model TechStack {
   ratingScore  Float          @default(0) @map("rating_score")
   stars        Int            @default(0)
   lastCommitAt DateTime?      @map("last_commit_at")
-  isStale      Boolean        @default(false) @map("is_stale")
-  status       TemplateStatus @default(APPROVED)
+  isStale              Boolean        @default(false) @map("is_stale")
+  architectureOverview String?        @map("architecture_overview") @db.Text
+  whenToUse            String?        @map("when_to_use") @db.Text
+  whenToAvoid          String?        @map("when_to_avoid") @db.Text
+  detailNotes          String?        @map("detail_notes") @db.Text
+  sourceType           String         @default("SHEETS_SYNC") @map("source_type")
+  isAdminEdited        Boolean        @default(false) @map("is_admin_edited")
+  status               TemplateStatus @default(APPROVED)
   isActive     Boolean        @default(true) @map("is_active")
   createdAt    DateTime       @default(now()) @map("created_at")
   updatedAt    DateTime       @updatedAt @map("updated_at")
@@ -125,8 +131,10 @@ model SkillNode {
   parentId   String?             @map("parent_id") @db.Uuid
   parent     SkillNode?          @relation("SkillNodeHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
   children   SkillNode[]         @relation("SkillNodeHierarchy")
-  sortOrder  Int                 @default(0) @map("sort_order")
-  createdAt  DateTime            @default(now()) @map("created_at")
+  sortOrder     Int                 @default(0) @map("sort_order")
+  sourceType    String              @default("DRIVE_SYNC") @map("source_type")
+  isAdminEdited Boolean             @default(false) @map("is_admin_edited")
+  createdAt     DateTime            @default(now()) @map("created_at")
   updatedAt  DateTime            @updatedAt @map("updated_at")
 
   progress   UserSkillProgress[]

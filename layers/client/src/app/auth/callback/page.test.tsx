@@ -1,5 +1,5 @@
 import { StrictMode } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AuthCallbackPage from "./page";
 
@@ -43,18 +43,21 @@ describe("AuthCallbackPage (SCR-11)", () => {
     window.history.replaceState(
       null,
       "",
-      "/auth/callback#accessToken=at-123&refreshToken=rt-456&redirect=%2Fpresets"
+      "/auth/callback#accessToken=at-123&refreshToken=rt-456&redirect=%2Fuser%2Fpresets"
     );
 
     render(<AuthCallbackPage />);
 
     await waitFor(() => {
-      expect(setSessionFromTokensMock).toHaveBeenCalledWith({
-        accessToken: "at-123",
-        refreshToken: "rt-456",
-      });
+      expect(setSessionFromTokensMock).toHaveBeenCalledWith(
+        {
+          accessToken: "at-123",
+          refreshToken: "rt-456",
+        },
+        true
+      );
       expect(replaceStateSpy).toHaveBeenCalledWith(null, "", "/auth/callback");
-      expect(replaceMock).toHaveBeenCalledWith("/presets");
+      expect(replaceMock).toHaveBeenCalledWith("/user/presets");
     });
     replaceStateSpy.mockRestore();
   });
@@ -74,19 +77,22 @@ describe("AuthCallbackPage (SCR-11)", () => {
     render(<AuthCallbackPage />);
 
     await waitFor(() => {
-      expect(setSessionFromTokensMock).toHaveBeenCalledWith({
-        accessToken: "at-query",
-        refreshToken: "rt-query",
-      });
+      expect(setSessionFromTokensMock).toHaveBeenCalledWith(
+        {
+          accessToken: "at-query",
+          refreshToken: "rt-query",
+        },
+        true
+      );
     });
-    expect(replaceMock).toHaveBeenCalledWith("/");
+    expect(replaceMock).toHaveBeenCalledWith("/user");
   });
 
   it("renders MinimalShell error state with retry and home actions when provider returns access_denied", async () => {
     mockSearchParams = new URLSearchParams({
       error: "access_denied",
       provider: "github",
-      redirect: "/presets",
+      redirect: "/user/presets",
     });
 
     render(<AuthCallbackPage />);
@@ -98,8 +104,10 @@ describe("AuthCallbackPage (SCR-11)", () => {
     const retryButton = screen.getByRole("button", {
       name: /Thử đăng nhập lại/i,
     });
-    fireEvent.click(retryButton);
-    expect(openAuthModalMock).toHaveBeenCalledWith("/presets");
+    expect(retryButton.closest("a")).toHaveAttribute(
+      "href",
+      "/login?redirect=%2Fuser%2Fpresets"
+    );
 
     expect(
       screen.getByRole("link", { name: "Về trang chủ (/)" })
@@ -119,7 +127,7 @@ describe("AuthCallbackPage (SCR-11)", () => {
     ).toBeInTheDocument();
   });
 
-  it("processes hash tokens only once under React StrictMode and redirects to /presets", async () => {
+  it("processes hash tokens only once under React StrictMode and redirects to /user/presets", async () => {
     setSessionFromTokensMock.mockResolvedValue({
       id: "u-1",
       username: "member_1",
@@ -130,7 +138,7 @@ describe("AuthCallbackPage (SCR-11)", () => {
     window.history.replaceState(
       null,
       "",
-      "/auth/callback#accessToken=strict-at&refreshToken=strict-rt&redirect=%2Fpresets"
+      "/auth/callback#accessToken=strict-at&refreshToken=strict-rt&redirect=%2Fuser%2Fpresets"
     );
 
     render(
@@ -141,12 +149,15 @@ describe("AuthCallbackPage (SCR-11)", () => {
 
     await waitFor(() => {
       expect(setSessionFromTokensMock).toHaveBeenCalledTimes(1);
-      expect(setSessionFromTokensMock).toHaveBeenCalledWith({
-        accessToken: "strict-at",
-        refreshToken: "strict-rt",
-      });
+      expect(setSessionFromTokensMock).toHaveBeenCalledWith(
+        {
+          accessToken: "strict-at",
+          refreshToken: "strict-rt",
+        },
+        true
+      );
       expect(replaceStateSpy).toHaveBeenCalledWith(null, "", "/auth/callback");
-      expect(replaceMock).toHaveBeenCalledWith("/presets");
+      expect(replaceMock).toHaveBeenCalledWith("/user/presets");
     });
     replaceStateSpy.mockRestore();
   });

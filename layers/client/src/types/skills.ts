@@ -10,6 +10,13 @@ export interface SkillTreeNode {
   sortOrder: number;
   completed: boolean;
   updatedAt: string | null;
+  level?: string | null;
+  topic?: string | null;
+  summary?: string | null;
+  practiceNote?: string | null;
+  referenceUrl?: string | null;
+  orderIndex?: number | null;
+  isAdminEdited?: boolean;
   children: SkillTreeNode[];
 }
 
@@ -50,6 +57,13 @@ export interface SkillNodeDetail {
   contentMd: string;
   parentId: string | null;
   sortOrder: number;
+  level?: string | null;
+  topic?: string | null;
+  summary?: string | null;
+  practiceNote?: string | null;
+  referenceUrl?: string | null;
+  orderIndex?: number | null;
+  isAdminEdited?: boolean;
   completed?: boolean;
   updatedAt?: string | null;
 }
@@ -66,6 +80,12 @@ export interface TechStackItem {
   archType: string | null;
   scaleTags: string[];
   ratingScore: number;
+  architectureOverview?: string | null;
+  whenToUse?: string | null;
+  whenToAvoid?: string | null;
+  detailNotes?: string | null;
+  sourceType?: string;
+  isAdminEdited?: boolean;
   status: string;
   isActive: boolean;
 }

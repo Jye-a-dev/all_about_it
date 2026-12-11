@@ -4,13 +4,14 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   ArrowLeft,
+  BookOpen,
   Database,
   History,
   LayoutDashboard,
-  Shield,
   Users,
   X,
 } from "lucide-react";
+import { BrandLogo } from "@/components/ui/brand-logo";
 import type { SanitizedUser } from "@/types/auth";
 import { cn } from "@/utils/cn";
 
@@ -32,6 +33,11 @@ export const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
     label: "Quản trị TechStack",
     href: "/admin/stacks",
     icon: Database,
+  },
+  {
+    label: "Ngôn ngữ lập trình",
+    href: "/admin/programming_language",
+    icon: BookOpen,
   },
   {
     label: "Lịch sử Sync & Lỗi 422",
@@ -63,13 +69,8 @@ function SidebarContent({
   return (
     <div className="flex h-full flex-col justify-between bg-white dark:bg-zinc-950">
       <div>
-        <div className="flex h-14 items-center gap-2.5 border-b border-zinc-200 px-4 dark:border-zinc-800">
-          <span className="flex h-6 w-6 items-center justify-center rounded border border-zinc-300 bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900">
-            <Shield className="h-3.5 w-3.5 text-zinc-800 dark:text-zinc-200" />
-          </span>
-          <span className="text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
-            AllAboutIT Admin
-          </span>
+        <div className="flex h-14 items-center border-b border-zinc-200 px-4 dark:border-zinc-800">
+          <BrandLogo variant="admin" size="sm" href="/admin" priority />
         </div>
 
         <nav

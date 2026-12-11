@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ArrowLeft, Clock } from "lucide-react";
@@ -11,10 +11,22 @@ import { ERROR_PAGES_COPY } from "@/constants/copy";
 function RateLimitContent() {
   const searchParams = useSearchParams();
   const retryAfterRaw = searchParams.get("retryAfter");
-  const retryAfterSeconds =
+  const initialSeconds =
     retryAfterRaw && Number.isFinite(Number(retryAfterRaw))
       ? Math.max(1, Math.round(Number(retryAfterRaw)))
       : null;
+
+  const [remainingSeconds, setRemainingSeconds] = useState<number | null>(
+    initialSeconds
+  );
+
+  useEffect(() => {
+    if (remainingSeconds === null || remainingSeconds <= 0) return;
+    const timer = window.setInterval(() => {
+      setRemainingSeconds((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [remainingSeconds]);
 
   return (
     <MinimalShell
@@ -26,14 +38,16 @@ function RateLimitContent() {
         <div className="flex items-center gap-3 rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-3 text-xs text-zinc-700 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300">
           <Clock className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
           <span className="font-mono tabular-nums">
-            {retryAfterSeconds
-              ? `${ERROR_PAGES_COPY.e429.retryAfterPrefix} ${retryAfterSeconds} ${ERROR_PAGES_COPY.e429.retryAfterUnit}`
-              : ERROR_PAGES_COPY.e429.retrySoon}
+            {remainingSeconds !== null && remainingSeconds > 0
+              ? `${ERROR_PAGES_COPY.e429.retryAfterPrefix} ${remainingSeconds} ${ERROR_PAGES_COPY.e429.retryAfterUnit}`
+              : remainingSeconds === 0
+                ? "Bạn có thể thử lại ngay bây giờ."
+                : ERROR_PAGES_COPY.e429.retrySoon}
           </span>
         </div>
 
         <Link href="/" className="block">
-          <Button className="min-h-[44px] w-full gap-2">
+          <Button className="min-h-11 w-full gap-2">
             <ArrowLeft className="h-4 w-4" />
             <span>{ERROR_PAGES_COPY.e429.backHomeLabel}</span>
           </Button>

@@ -6,14 +6,12 @@ import {
   ChevronsUpDown,
   Code2,
   Layers,
-  LogIn,
   Search,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SKILL_TREE_COPY } from "@/constants/copy";
-import type { SkillProgressSummary } from "@/types/skills";
 import { cn } from "@/utils/cn";
 import {
   getColorBadgeClasses,
@@ -31,9 +29,6 @@ export interface SkillTreeToolbarProps {
   onSearchChange: (value: string) => void;
   onExpandAll: () => void;
   onCollapseAll: () => void;
-  summary: SkillProgressSummary;
-  isAuthenticated: boolean;
-  onLogin: () => void;
 }
 
 const PILLAR_OPTIONS: ReadonlyArray<{
@@ -60,66 +55,12 @@ export function SkillTreeToolbar({
   onSearchChange,
   onExpandAll,
   onCollapseAll,
-  summary,
-  isAuthenticated,
-  onLogin,
 }: SkillTreeToolbarProps) {
   return (
     <section
-      aria-label="Bộ lọc và tiến độ Skill Tree"
+      aria-label="Bộ lọc cây tri thức"
       className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm sm:p-5 dark:border-zinc-800 dark:bg-zinc-950"
     >
-      {/* Progress bar for authenticated users OR compact login prompt for GUEST */}
-      {isAuthenticated ? (
-        <div className="space-y-2 rounded-xl border border-zinc-200 bg-zinc-50 p-3.5 dark:border-zinc-800 dark:bg-zinc-900/60">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium">
-            <span className="text-zinc-700 dark:text-zinc-300">
-              Tiến độ tự học của bạn (tự đánh dấu tự do)
-            </span>
-            <span className="font-mono font-semibold text-zinc-900 dark:text-zinc-100">
-              {summary.completedNodes} / {summary.totalNodes} nodes (
-              {summary.progressPercent}%)
-            </span>
-          </div>
-          <div
-            role="progressbar"
-            aria-valuenow={Math.round(summary.progressPercent)}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-label="Tiến độ hoàn thành Skill Tree"
-            className="h-2.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800"
-          >
-            <div
-              className="h-full w-full origin-left rounded-full bg-emerald-500 transition-transform duration-300 ease-out"
-              style={{
-                transform: `scaleX(${Math.min(100, Math.max(0, summary.progressPercent)) / 100})`,
-              }}
-            />
-          </div>
-        </div>
-      ) : (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-3 text-xs dark:border-blue-900/60 dark:bg-blue-950/30">
-          <div className="space-y-0.5">
-            <p className="font-semibold text-blue-950 dark:text-blue-100">
-              {SKILL_TREE_COPY.guestBannerTitle} — {summary.totalNodes} bài học kỹ năng
-            </p>
-            <p className="text-blue-800/80 dark:text-blue-200/80">
-              {SKILL_TREE_COPY.guestBannerSubtitle}
-            </p>
-          </div>
-          <Button
-            type="button"
-            size="sm"
-            onClick={onLogin}
-            className="min-h-11 gap-1.5"
-          >
-            <LogIn className="h-3.5 w-3.5" />
-            <span>{SKILL_TREE_COPY.signInGithubButton}</span>
-          </Button>
-        </div>
-      )}
-
-      {/* Pillar switcher + Search + Expand/Collapse */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div
           role="tablist"
@@ -137,7 +78,7 @@ export function SkillTreeToolbar({
                 aria-selected={active}
                 onClick={() => onPillarChange(opt.value)}
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
+                  "inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
                   active
                     ? "bg-white text-zinc-950 shadow-sm dark:bg-zinc-800 dark:text-zinc-50"
                     : "text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
@@ -151,7 +92,7 @@ export function SkillTreeToolbar({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-55 flex-1 sm:w-64 sm:flex-initial">
+          <div className="relative min-w-55 flex-1 sm:w-72 sm:flex-initial">
             <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-zinc-400" />
             <Input
               type="search"
@@ -168,7 +109,7 @@ export function SkillTreeToolbar({
             variant="outline"
             size="sm"
             onClick={onExpandAll}
-            className="gap-1 text-xs"
+            className="min-h-9 gap-1 text-xs"
           >
             <ChevronsUpDown className="h-3.5 w-3.5" />
             <span>{SKILL_TREE_COPY.expandAllLabel}</span>
@@ -178,7 +119,7 @@ export function SkillTreeToolbar({
             variant="outline"
             size="sm"
             onClick={onCollapseAll}
-            className="gap-1 text-xs"
+            className="min-h-9 gap-1 text-xs"
           >
             <ChevronsDownUp className="h-3.5 w-3.5" />
             <span>{SKILL_TREE_COPY.collapseAllLabel}</span>
@@ -186,11 +127,10 @@ export function SkillTreeToolbar({
         </div>
       </div>
 
-      {/* Dynamic By-Color filter pills */}
       {colorBuckets.length > 0 ? (
         <div className="flex flex-wrap items-center gap-1.5 pt-1">
           <span className="mr-1 text-xs font-medium text-zinc-500 dark:text-zinc-400">
-            Nhãn màu:
+            {SKILL_TREE_COPY.colorFilterLabel}
           </span>
           {colorBuckets.map((bucket) => {
             const active =

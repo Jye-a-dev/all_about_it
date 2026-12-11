@@ -3,7 +3,7 @@ import { Prisma, SyncSource, SyncStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { REDIS_CACHE_KEYS } from '../redis/redis.constants.js';
 import { RedisService } from '../redis/redis.service.js';
-import type { DriveSyncStats, ValidatedSkillNode } from './cms.types.js';
+import type { DrivePillar, DriveSyncStats, ValidatedSkillNode } from './cms.types.js';
 import { computeDriveContentHash } from './google-workspace.connector.js';
 import {
   assertValidEmbeddingVector,
@@ -15,6 +15,10 @@ export interface DriveSyncOptions {
   triggeredById?: string;
   dryRun?: boolean;
   recordSyncLog?: boolean;
+  partialScope?: {
+    inScopePillars: ReadonlySet<DrivePillar>;
+    inScopeSourcePaths: ReadonlySet<string>;
+  };
 }
 
 interface ExistingChunkSummary {
@@ -49,8 +53,15 @@ export class DriveKnowledgeSyncService {
 
     const [existingNodes, existingChunkSummaries, staleChunkPaths] = await Promise.all([
       this.prisma.skillNode.findMany({
-        where: { sourcePath: { not: null } },
-        select: { id: true, slug: true, sourcePath: true, contentMd: true },
+        select: {
+          id: true,
+          slug: true,
+          pillar: true,
+          sourcePath: true,
+          contentMd: true,
+          sourceType: true,
+          isAdminEdited: true,
+        },
       }),
       this.prisma.$queryRaw<ExistingChunkSummary[]>`
         SELECT
@@ -61,16 +72,27 @@ export class DriveKnowledgeSyncService {
         GROUP BY source_path
       `,
       this.prisma.knowledgeChunk.findMany({
-        select: { sourcePath: true },
+        select: { sourcePath: true, pillar: true },
         distinct: ['sourcePath'],
       }),
     ]);
+
+    const isSourcePathInDeleteScope = (sourcePath: string, pillar?: string | null): boolean => {
+      if (!options.partialScope) {
+        return true;
+      }
+      if (pillar && options.partialScope.inScopePillars.has(pillar as DrivePillar)) {
+        return true;
+      }
+      return options.partialScope.inScopeSourcePaths.has(sourcePath);
+    };
 
     const existingNodeByPath = new Map(
       existingNodes
         .filter((n): n is typeof n & { sourcePath: string } => typeof n.sourcePath === 'string')
         .map((n) => [n.sourcePath, n]),
     );
+    const existingNodeBySlug = new Map(existingNodes.map((n) => [n.slug, n]));
 
     const chunkSummaryByPath = new Map(
       existingChunkSummaries.map((row) => [
@@ -85,11 +107,21 @@ export class DriveKnowledgeSyncService {
     const deletedSourcePaths = Array.from(
       new Set([
         ...existingNodes
-          .map((n) => n.sourcePath)
-          .filter((p): p is string => typeof p === 'string' && !scannedSourcePaths.has(p)),
+          .filter(
+            (n): n is typeof n & { sourcePath: string } =>
+              typeof n.sourcePath === 'string' &&
+              n.sourceType !== 'MANUAL' &&
+              !scannedSourcePaths.has(n.sourcePath) &&
+              isSourcePathInDeleteScope(n.sourcePath, n.pillar),
+          )
+          .map((n) => n.sourcePath),
         ...staleChunkPaths
-          .map((c) => c.sourcePath)
-          .filter((p) => !scannedSourcePaths.has(p)),
+          .filter(
+            (c) =>
+              !scannedSourcePaths.has(c.sourcePath) &&
+              isSourcePathInDeleteScope(c.sourcePath, c.pillar),
+          )
+          .map((c) => c.sourcePath),
       ]),
     );
 
@@ -177,6 +209,15 @@ export class DriveKnowledgeSyncService {
     let chunksUpserted = 0;
 
     await this.prisma.$transaction(async (tx) => {
+      await tx.skillNode.deleteMany({
+        where: {
+          OR: [
+            { slug: { startsWith: 'temp-skill-' } },
+            { title: { in: ['Temp Root Skill', 'Temp Child Skill'] } },
+          ],
+        },
+      });
+
       if (deletedSourcePaths.length > 0) {
         await tx.knowledgeChunk.deleteMany({
           where: { sourcePath: { in: deletedSourcePaths } },
@@ -188,6 +229,13 @@ export class DriveKnowledgeSyncService {
 
       for (const update of preparedUpdates) {
         const { node, chunks, vectors } = update;
+        const existingBySlug = existingNodeBySlug.get(node.slug);
+        const isEdited = Boolean(existingBySlug?.isAdminEdited);
+
+        let effectiveContentMd = node.contentMd;
+        if (isEdited && existingBySlug) {
+          effectiveContentMd = existingBySlug.contentMd;
+        }
 
         await tx.skillNode.upsert({
           where: { slug: node.slug },
@@ -198,8 +246,10 @@ export class DriveKnowledgeSyncService {
             title: node.title,
             byColor: node.byColor,
             sourcePath: node.sourcePath,
-            contentMd: node.contentMd,
+            contentMd: effectiveContentMd,
             sortOrder: node.sortOrder,
+            sourceType: 'DRIVE_SYNC',
+            isAdminEdited: false,
           },
           update: {
             pillar: node.pillar,
@@ -207,8 +257,9 @@ export class DriveKnowledgeSyncService {
             title: node.title,
             byColor: node.byColor,
             sourcePath: node.sourcePath,
-            contentMd: node.contentMd,
+            contentMd: effectiveContentMd,
             sortOrder: node.sortOrder,
+            ...(isEdited ? { isAdminEdited: true } : {}),
           },
         });
 
@@ -291,7 +342,7 @@ export class DriveKnowledgeSyncService {
           },
         });
       }
-    });
+    }, { maxWait: 20000, timeout: 120000 });
 
     await this.refreshSkillsTreeCache();
 
@@ -351,6 +402,7 @@ export class DriveKnowledgeSyncService {
         orderBy: [{ pillar: 'asc' }, { category: 'asc' }, { sortOrder: 'asc' }],
       });
       await this.redisService.setJson(REDIS_CACHE_KEYS.SKILLS_TREE, skillsTree);
+      await this.redisService.delByPrefix?.('skills:tree:nodes:');
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       this.logger.warn(`Failed to refresh Redis skills:tree cache (non-fatal): ${reason}`);

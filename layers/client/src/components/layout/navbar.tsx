@@ -5,11 +5,13 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   ChevronDown,
-  Layers,
+  FilePlus2,
+  LayoutDashboard,
   LogIn,
   LogOut,
   Menu,
   Moon,
+  Settings,
   Shield,
   SlidersHorizontal,
   Sun,
@@ -19,7 +21,9 @@ import { NAV_ITEMS } from "@/config/rbac.config";
 import { APP_COPY } from "@/constants/copy";
 import { usePermission } from "@/hooks/use-permission";
 import { useAuth } from "@/providers/auth-provider";
+import { sanitizeRedirectPath } from "@/lib/redirect";
 import { MobileNav } from "@/components/layout/mobile-nav";
+import { BrandLogo } from "@/components/ui/brand-logo";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/utils/cn";
 
@@ -77,9 +81,18 @@ export function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
 
-  const { user, role, isAuthenticated, isLoading, openAuthModal, logout } =
-    useAuth();
+  const { user, role, isAuthenticated, isLoading, logout } = useAuth();
   const { canVisit } = usePermission();
+
+  const safeRedirect = sanitizeRedirectPath(pathname);
+  const loginHref =
+    safeRedirect !== "/"
+      ? `/login?redirect=${encodeURIComponent(safeRedirect)}`
+      : "/login";
+  const registerHref =
+    safeRedirect !== "/"
+      ? `/register?redirect=${encodeURIComponent(safeRedirect)}`
+      : "/register";
 
   const visibleNavItems = NAV_ITEMS.filter(
     (item) => item.href !== "/admin" && canVisit(item.href)
@@ -89,18 +102,7 @@ export function Navbar() {
     <header className="sticky top-0 z-40 border-b border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
       <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
         <div className="flex items-center gap-6">
-          <Link
-            href="/"
-            className="inline-flex min-h-11 items-center gap-2.5 text-sm font-semibold tracking-tight text-zinc-950 focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:outline-none dark:text-zinc-50 dark:focus-visible:ring-zinc-100"
-          >
-            <span className="flex h-6 w-6 items-center justify-center rounded border border-zinc-300 bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900">
-              <Layers className="h-3.5 w-3.5 text-zinc-800 dark:text-zinc-200" />
-            </span>
-            <span>{APP_COPY.brandName}</span>
-            <span className="hidden rounded border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 font-mono text-[11px] font-normal text-zinc-500 sm:inline-block dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
-              {APP_COPY.version}
-            </span>
-          </Link>
+          <BrandLogo variant="full" size="md" showVersion priority />
 
           <nav
             aria-label={APP_COPY.nav.mainAriaLabel}
@@ -177,7 +179,17 @@ export function Navbar() {
                   className="workbench-panel-in absolute right-0 mt-1.5 w-52 rounded-lg border border-zinc-200 bg-white p-1 shadow-md dark:border-zinc-800 dark:bg-zinc-950"
                 >
                   <Link
-                    href="/presets"
+                    href="/user"
+                    role="menuitem"
+                    onClick={() => setAccountMenuOpen(false)}
+                    className="flex min-h-10 items-center gap-2 rounded-md px-3 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-900 dark:hover:text-zinc-50"
+                  >
+                    <LayoutDashboard className="h-3.5 w-3.5 text-zinc-500" />
+                    <span>{APP_COPY.nav.myWorkspace}</span>
+                  </Link>
+
+                  <Link
+                    href="/user/presets"
                     role="menuitem"
                     onClick={() => setAccountMenuOpen(false)}
                     className="flex min-h-10 items-center gap-2 rounded-md px-3 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-900 dark:hover:text-zinc-50"
@@ -185,6 +197,28 @@ export function Navbar() {
                     <SlidersHorizontal className="h-3.5 w-3.5 text-zinc-500" />
                     <span>{APP_COPY.nav.myPresets}</span>
                   </Link>
+
+                  <Link
+                    href="/user/settings"
+                    role="menuitem"
+                    onClick={() => setAccountMenuOpen(false)}
+                    className="flex min-h-10 items-center gap-2 rounded-md px-3 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-900 dark:hover:text-zinc-50"
+                  >
+                    <Settings className="h-3.5 w-3.5 text-zinc-500" />
+                    <span>{APP_COPY.nav.settings}</span>
+                  </Link>
+
+                  {role === "CONTRIBUTOR" || role === "ADMIN" ? (
+                    <Link
+                      href="/user/contribute"
+                      role="menuitem"
+                      onClick={() => setAccountMenuOpen(false)}
+                      className="flex min-h-10 items-center gap-2 rounded-md px-3 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-900 dark:hover:text-zinc-50"
+                    >
+                      <FilePlus2 className="h-3.5 w-3.5 text-zinc-500" />
+                      <span>{APP_COPY.nav.contribute}</span>
+                    </Link>
+                  ) : null}
 
                   {role === "ADMIN" ? (
                     <Link
@@ -217,15 +251,21 @@ export function Navbar() {
               ) : null}
             </div>
           ) : (
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => openAuthModal(pathname)}
-              className="hidden min-h-11 gap-1.5 sm:inline-flex"
-            >
-              <LogIn className="h-4 w-4" />
-              <span>{APP_COPY.nav.signIn}</span>
-            </Button>
+            <div className="hidden items-center gap-2 sm:flex">
+              <Link
+                href={registerHref}
+                className="inline-flex min-h-11 items-center rounded-lg border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-50 hover:text-zinc-950 focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:outline-none dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300 dark:hover:bg-zinc-900 dark:hover:text-zinc-100 dark:focus-visible:ring-zinc-100"
+              >
+                Đăng ký
+              </Link>
+              <Link
+                href={loginHref}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 text-xs font-medium text-white transition-colors hover:bg-zinc-800 focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:outline-none dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-200 dark:focus-visible:ring-zinc-100"
+              >
+                <LogIn className="h-4 w-4" />
+                <span>{APP_COPY.nav.signIn}</span>
+              </Link>
+            </div>
           )}
 
           <Button
@@ -253,7 +293,6 @@ export function Navbar() {
         user={user}
         isAuthenticated={isAuthenticated}
         onClose={() => setMobileOpen(false)}
-        onOpenAuthModal={() => openAuthModal(pathname)}
         onLogout={logout}
       />
     </header>

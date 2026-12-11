@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { InjectQueue } from '@nestjs/bullmq';
 import {
   BadGatewayException,
+  BadRequestException,
   HttpException,
   Injectable,
   Logger,
@@ -11,6 +12,7 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import { Prisma, SyncSource, SyncStatus, TemplateStatus } from '@prisma/client';
 import type { Queue } from 'bullmq';
 import type { EnvConfig } from '../config/env.validation.js';
@@ -19,8 +21,17 @@ import { CMS_SYNC_QUEUE, type CmsSyncJobData } from '../queue/queue.constants.js
 import { REDIS_CACHE_KEYS } from '../redis/redis.constants.js';
 import { RedisService, extractRedisErrorReason } from '../redis/redis.service.js';
 import { CmsValidationException, CmsValidatorService } from './cms-validator.service.js';
+import {
+  CALCULATOR_TAB,
+  COMBINATION_TAB,
+  NOTE_TAB,
+  TECH_STACK_TABS,
+  TUTORIAL_TAB,
+} from './cms.constants.js';
 import type {
   CmsSourceOverrides,
+  CmsSyncScopeFilter,
+  DrivePillar,
   DriveSyncStats,
   SyncDiffAddedItem,
   SyncDiffChangedItem,
@@ -28,6 +39,7 @@ import type {
   SyncDiffRemovedItem,
   SyncDiffResult,
   SyncSourceScope,
+  SyncSourcesResponse,
   ValidatedCombination,
   ValidatedRegistryPayload,
   ValidatedSkillNode,
@@ -36,12 +48,23 @@ import type {
 import { DriveKnowledgeSyncService } from './drive-knowledge-sync.service.js';
 import { GoogleWorkspaceConnector } from './google-workspace.connector.js';
 
-export interface SyncExecutionOptions extends CmsSourceOverrides {
+export interface SyncExecutionOptions extends CmsSourceOverrides, CmsSyncScopeFilter {
   triggeredById?: string;
   dryRun?: boolean;
   source?: SyncSourceScope;
   existingSyncLogId?: string;
 }
+
+interface PartialSyncDiffScope {
+  selectedTechStackLayers?: ReadonlySet<string>;
+  includeCombinations?: boolean;
+  drivePartialScope?: {
+    inScopePillars: ReadonlySet<DrivePillar>;
+    inScopeSourcePaths: ReadonlySet<string>;
+  };
+}
+
+const TECH_STACK_TAB_SET = new Set<string>(TECH_STACK_TABS);
 
 export interface SyncExecutionResult {
   versionHash: string;
@@ -80,6 +103,11 @@ export class CmsSyncService implements OnModuleInit {
   ) {}
 
   async onModuleInit(): Promise<void> {
+    void this.cleanupExpiredSyncLogs().catch((error: unknown) => {
+      const reason = error instanceof Error ? error.message : String(error);
+      this.logger.warn(`Startup SyncLog retention cleanup skipped: ${reason}`);
+    });
+
     const cronEnabled = this.configService.get('CMS_SYNC_CRON_ENABLED', { infer: true });
     if (!cronEnabled) {
       return;
@@ -103,6 +131,12 @@ export class CmsSyncService implements OnModuleInit {
       const reason = error instanceof Error ? error.message : String(error);
       this.logger.warn(`Skipping CMS sync cron registration (Redis/BullMQ unavailable): ${reason}`);
     }
+  }
+
+  async getAvailableSyncSources(
+    overrides: CmsSourceOverrides = {},
+  ): Promise<SyncSourcesResponse> {
+    return this.connector.listAvailableSources(overrides);
   }
 
   async enqueueAsyncSync(
@@ -149,8 +183,13 @@ export class CmsSyncService implements OnModuleInit {
     options: Omit<SyncExecutionOptions, 'dryRun' | 'existingSyncLogId'> = {},
   ): Promise<BackgroundSyncAcceptedResult> {
     const sourceScope: SyncSourceScope = options.source ?? 'all';
+    const sheetsSelected =
+      sourceScope !== 'drive' &&
+      (options.sheetTabs === undefined || options.sheetTabs.length > 0);
     const syncSource =
-      sourceScope === 'drive' ? SyncSource.GOOGLE_DRIVE : SyncSource.GOOGLE_SHEETS;
+      sourceScope === 'drive' || !sheetsSelected
+        ? SyncSource.GOOGLE_DRIVE
+        : SyncSource.GOOGLE_SHEETS;
 
     const syncLog = await this.prisma.syncLog.create({
       data: {
@@ -220,16 +259,45 @@ export class CmsSyncService implements OnModuleInit {
     const dryRun = Boolean(options.dryRun);
     const source: SyncSourceScope = options.source ?? 'all';
 
-    if (source === 'drive') {
+    const hasSheetTabFilter = options.sheetTabs !== undefined;
+    const hasDriveFilter =
+      options.driveFolderKeys !== undefined || options.driveFileIds !== undefined;
+    const sheetsSelected =
+      source !== 'drive' && (!hasSheetTabFilter || (options.sheetTabs?.length ?? 0) > 0);
+    const driveSelected =
+      source !== 'sheets' &&
+      (!hasDriveFilter ||
+        (options.driveFolderKeys?.length ?? 0) > 0 ||
+        (options.driveFileIds?.length ?? 0) > 0);
+
+    if (!sheetsSelected && !driveSelected) {
+      throw new BadRequestException(
+        'Vui lòng chọn ít nhất một Sheet tab hoặc thư mục/file Google Drive để đồng bộ.',
+      );
+    }
+
+    if (!sheetsSelected && driveSelected) {
       return this.syncDriveOnly(options, startedAt);
     }
 
+    const effectiveSource: SyncSourceScope = driveSelected ? 'all' : 'sheets';
+    const scopeFilter: CmsSyncScopeFilter = {
+      ...(options.sheetTabs !== undefined ? { sheetTabs: options.sheetTabs } : {}),
+      ...(options.driveFolderKeys !== undefined
+        ? { driveFolderKeys: options.driveFolderKeys }
+        : {}),
+      ...(options.driveFileIds !== undefined ? { driveFileIds: options.driveFileIds } : {}),
+    };
+
     try {
-      const extraction = await this.connector.fetchAll({
-        frameworkSheetId: options.frameworkSheetId,
-        knowledgeFolderId: options.knowledgeFolderId,
-        progLangFolderId: options.progLangFolderId,
-      });
+      const extraction = await this.connector.fetchAll(
+        {
+          frameworkSheetId: options.frameworkSheetId,
+          knowledgeFolderId: options.knowledgeFolderId,
+          progLangFolderId: options.progLangFolderId,
+        },
+        scopeFilter,
+      );
 
       let payload: ValidatedRegistryPayload;
       try {
@@ -250,22 +318,37 @@ export class CmsSyncService implements OnModuleInit {
         throw error;
       }
 
-      if (source === 'sheets') {
+      if (!driveSelected) {
         payload = { ...payload, skillsTree: [] };
       }
+
+      const selectedTabSet = hasSheetTabFilter ? new Set(options.sheetTabs) : null;
+      const selectedTechStackLayers = selectedTabSet
+        ? new Set(
+            Array.from(selectedTabSet)
+              .filter((tab) => TECH_STACK_TAB_SET.has(tab))
+              .map((tab) => tab.toLowerCase()),
+          )
+        : undefined;
+      const drivePartialScope = this.buildDrivePartialScope(options, payload.skillsTree);
 
       const versionHash = this.computeVersionHash(payload);
       const recordsProcessed =
         payload.techStacks.length + payload.combinations.length + payload.skillsTree.length;
-      const diff = await this.computeSyncDiff(payload, source);
+      const diff = await this.computeSyncDiff(payload, effectiveSource, {
+        selectedTechStackLayers,
+        includeCombinations: selectedTabSet ? selectedTabSet.has(COMBINATION_TAB) : true,
+        drivePartialScope,
+      });
 
       if (dryRun) {
         const driveStats =
-          source === 'all' && this.driveKnowledgeSyncService
+          effectiveSource === 'all' && this.driveKnowledgeSyncService
             ? await this.driveKnowledgeSyncService.syncDriveNodes(payload.skillsTree, {
                 triggeredById: options.triggeredById,
                 dryRun: true,
                 recordSyncLog: false,
+                partialScope: drivePartialScope,
               })
             : undefined;
         return {
@@ -279,14 +362,29 @@ export class CmsSyncService implements OnModuleInit {
         };
       }
 
-      const { snapshotId, approvedTemplates } = await this.prisma.$transaction(
+      const { snapshotId, approvedTemplates, snapshotPayload } = await this.prisma.$transaction(
         async (tx) => {
+          const previousActiveSnapshot =
+            selectedTabSet && typeof tx.registrySnapshot?.findFirst === 'function'
+              ? await tx.registrySnapshot.findFirst({
+                  where: { isActive: true },
+                  orderBy: { createdAt: 'desc' },
+                  select: { rawPayloadJson: true },
+                })
+              : null;
+
+          const mergedPayload = this.mergePartialSnapshotPayload(
+            payload,
+            selectedTabSet,
+            previousActiveSnapshot?.rawPayloadJson as Partial<ValidatedRegistryPayload> | null | undefined,
+          );
+
           await tx.registrySnapshot.updateMany({
             where: { isActive: true },
             data: { isActive: false },
           });
 
-          const rawPayloadJson = payload as unknown as Prisma.InputJsonValue;
+          const rawPayloadJson = mergedPayload as unknown as Prisma.InputJsonValue;
           const snapshot = await tx.registrySnapshot.upsert({
             where: { versionHash },
             create: {
@@ -303,12 +401,32 @@ export class CmsSyncService implements OnModuleInit {
           });
 
           const activeSlugs = payload.techStacks.map((stack) => stack.slug);
+          const existingStacksForMerge =
+            activeSlugs.length > 0 && typeof tx.techStack?.findMany === 'function'
+              ? await tx.techStack.findMany({
+                  where: { slug: { in: activeSlugs } },
+                  select: {
+                    slug: true,
+                    isAdminEdited: true,
+                    architectureOverview: true,
+                    whenToUse: true,
+                    whenToAvoid: true,
+                    detailNotes: true,
+                  },
+                })
+              : [];
+          const existingStackBySlug = new Map(
+            existingStacksForMerge.map((s) => [s.slug, s]),
+          );
+
           const STACK_CHUNK_SIZE = 20;
           for (let i = 0; i < payload.techStacks.length; i += STACK_CHUNK_SIZE) {
             const chunk = payload.techStacks.slice(i, i + STACK_CHUNK_SIZE);
             await Promise.all(
-              chunk.map((stack) =>
-                tx.techStack.upsert({
+              chunk.map((stack) => {
+                const existingMeta = existingStackBySlug.get(stack.slug);
+                const preserveAdminGuidance = Boolean(existingMeta?.isAdminEdited);
+                return tx.techStack.upsert({
                   where: { slug: stack.slug },
                   create: {
                     slug: stack.slug,
@@ -321,6 +439,11 @@ export class CmsSyncService implements OnModuleInit {
                     archType: stack.archType,
                     scaleTags: stack.scaleTags,
                     ratingScore: stack.ratingScore,
+                    architectureOverview: stack.architectureOverview ?? null,
+                    whenToUse: stack.whenToUse ?? null,
+                    whenToAvoid: stack.whenToAvoid ?? null,
+                    sourceType: 'SHEETS_SYNC',
+                    isAdminEdited: false,
                     status: TemplateStatus.APPROVED,
                     isActive: true,
                   },
@@ -334,24 +457,58 @@ export class CmsSyncService implements OnModuleInit {
                     archType: stack.archType,
                     scaleTags: stack.scaleTags,
                     ratingScore: stack.ratingScore,
+                    architectureOverview: preserveAdminGuidance
+                      ? existingMeta?.architectureOverview ?? stack.architectureOverview ?? null
+                      : stack.architectureOverview ?? null,
+                    whenToUse: preserveAdminGuidance
+                      ? existingMeta?.whenToUse ?? stack.whenToUse ?? null
+                      : stack.whenToUse ?? null,
+                    whenToAvoid: preserveAdminGuidance
+                      ? existingMeta?.whenToAvoid ?? stack.whenToAvoid ?? null
+                      : stack.whenToAvoid ?? null,
+                    detailNotes: preserveAdminGuidance ? existingMeta?.detailNotes ?? null : null,
+                    ...(preserveAdminGuidance ? { isAdminEdited: true } : {}),
                     isActive: true,
                   },
-                }),
-              ),
+                });
+              }),
             );
           }
 
-          if (activeSlugs.length > 0) {
+          if (selectedTechStackLayers) {
+            if (selectedTechStackLayers.size > 0) {
+              await tx.techStack.updateMany({
+                where: {
+                  layer: { in: Array.from(selectedTechStackLayers) },
+                  slug: { notIn: activeSlugs },
+                  sourceType: { not: 'MANUAL' },
+                  isActive: true,
+                },
+                data: { isActive: false },
+              });
+            }
+          } else if (activeSlugs.length > 0) {
             await tx.techStack.updateMany({
               where: {
                 slug: { notIn: activeSlugs },
+                sourceType: { not: 'MANUAL' },
                 isActive: true,
               },
               data: { isActive: false },
             });
           }
 
-          if (source === 'all' && !this.driveKnowledgeSyncService) {
+          if (effectiveSource === 'all' && !this.driveKnowledgeSyncService) {
+            if (typeof tx.skillNode?.deleteMany === 'function') {
+              await tx.skillNode.deleteMany({
+                where: {
+                  OR: [
+                    { slug: { startsWith: 'temp-skill-' } },
+                    { title: { in: ['Temp Root Skill', 'Temp Child Skill'] } },
+                  ],
+                },
+              });
+            }
             for (let i = 0; i < payload.skillsTree.length; i += STACK_CHUNK_SIZE) {
               const chunk = payload.skillsTree.slice(i, i + STACK_CHUNK_SIZE);
               await Promise.all(
@@ -412,19 +569,20 @@ export class CmsSyncService implements OnModuleInit {
             });
           }
 
-          return { snapshotId: snapshot.id, approvedTemplates: templates };
+          return { snapshotId: snapshot.id, approvedTemplates: templates, snapshotPayload: mergedPayload };
         },
         { maxWait: 20000, timeout: 120000 },
       );
 
-      await this.warmRedisCaches(versionHash, snapshotId, payload, approvedTemplates);
+      await this.warmRedisCaches(versionHash, snapshotId, snapshotPayload, approvedTemplates);
 
       let driveStats: DriveSyncStats | undefined;
-      if (source === 'all' && this.driveKnowledgeSyncService) {
+      if (effectiveSource === 'all' && this.driveKnowledgeSyncService) {
         driveStats = await this.driveKnowledgeSyncService.syncDriveNodes(payload.skillsTree, {
           triggeredById: options.triggeredById,
           dryRun: false,
           recordSyncLog: true,
+          partialScope: drivePartialScope,
         });
       }
 
@@ -465,11 +623,20 @@ export class CmsSyncService implements OnModuleInit {
     startedAt: number,
   ): Promise<SyncExecutionResult> {
     const dryRun = Boolean(options.dryRun);
+    const scopeFilter: CmsSyncScopeFilter = {
+      ...(options.driveFolderKeys !== undefined
+        ? { driveFolderKeys: options.driveFolderKeys }
+        : {}),
+      ...(options.driveFileIds !== undefined ? { driveFileIds: options.driveFileIds } : {}),
+    };
     try {
-      const driveExtraction = await this.connector.fetchDriveOnly({
-        knowledgeFolderId: options.knowledgeFolderId,
-        progLangFolderId: options.progLangFolderId,
-      });
+      const driveExtraction = await this.connector.fetchDriveOnly(
+        {
+          knowledgeFolderId: options.knowledgeFolderId,
+          progLangFolderId: options.progLangFolderId,
+        },
+        scopeFilter,
+      );
 
       let validatedNodes: ValidatedSkillNode[];
       try {
@@ -490,6 +657,7 @@ export class CmsSyncService implements OnModuleInit {
         throw error;
       }
 
+      const drivePartialScope = this.buildDrivePartialScope(options, validatedNodes);
       const versionHash = createHash('sha256').update(JSON.stringify(validatedNodes)).digest('hex');
       const diff = await this.computeSyncDiff(
         {
@@ -503,12 +671,14 @@ export class CmsSyncService implements OnModuleInit {
           skillsTree: validatedNodes,
         },
         'drive',
+        { drivePartialScope },
       );
       const driveStats = this.driveKnowledgeSyncService
         ? await this.driveKnowledgeSyncService.syncDriveNodes(validatedNodes, {
             triggeredById: options.triggeredById,
             dryRun,
             recordSyncLog: !dryRun && !options.existingSyncLogId,
+            partialScope: drivePartialScope,
           })
         : undefined;
 
@@ -632,9 +802,101 @@ export class CmsSyncService implements OnModuleInit {
     };
   }
 
+  async deleteSyncLogs(ids: string[]): Promise<{ deletedCount: number }> {
+    const uniqueIds = Array.from(new Set(ids.map((id) => id.trim()).filter(Boolean)));
+    if (uniqueIds.length === 0) {
+      return { deletedCount: 0 };
+    }
+    const result = await this.prisma.syncLog.deleteMany({
+      where: { id: { in: uniqueIds } },
+    });
+    this.logger.log(`[SyncLogBulkDelete] Deleted ${result.count} selected sync log(s)`);
+    return { deletedCount: result.count };
+  }
+
+  @Cron(CronExpression.EVERY_DAY_AT_2AM)
+  async cleanupExpiredSyncLogs(): Promise<{ deletedCount: number }> {
+    if (typeof this.prisma.syncLog?.deleteMany !== 'function') {
+      return { deletedCount: 0 };
+    }
+    const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const result = await this.prisma.syncLog.deleteMany({
+      where: {
+        createdAt: {
+          lt: cutoff,
+        },
+      },
+    });
+    this.logger.log(
+      JSON.stringify({
+        event: 'sync_log_retention_cleanup',
+        deletedCount: result.count,
+        retentionDays: 30,
+        cutoffIso: cutoff.toISOString(),
+      }),
+    );
+    return { deletedCount: result.count };
+  }
+
+  private buildDrivePartialScope(
+    options: SyncExecutionOptions,
+    skillsTree: readonly ValidatedSkillNode[],
+  ): PartialSyncDiffScope['drivePartialScope'] | undefined {
+    if (options.driveFolderKeys === undefined && options.driveFileIds === undefined) {
+      return undefined;
+    }
+    const inScopePillars = new Set<DrivePillar>();
+    for (const key of options.driveFolderKeys ?? []) {
+      inScopePillars.add(key === 'knowledge' ? 'Knowledge' : 'Programming_Language');
+    }
+    const inScopeSourcePaths = new Set<string>(skillsTree.map((n) => n.sourcePath));
+    return { inScopePillars, inScopeSourcePaths };
+  }
+
+  private mergePartialSnapshotPayload(
+    payload: ValidatedRegistryPayload,
+    selectedTabSet: ReadonlySet<string> | null,
+    previous?: Partial<ValidatedRegistryPayload> | null,
+  ): ValidatedRegistryPayload {
+    if (!selectedTabSet || !previous) {
+      return payload;
+    }
+    const selectedLayers = new Set(
+      Array.from(selectedTabSet)
+        .filter((tab) => TECH_STACK_TAB_SET.has(tab))
+        .map((tab) => tab.toLowerCase()),
+    );
+    const preservedStacks = Array.isArray(previous.techStacks)
+      ? previous.techStacks.filter((s) => !selectedLayers.has(s.layer.toLowerCase()))
+      : [];
+    return {
+      ...payload,
+      techStacks: [...preservedStacks, ...payload.techStacks],
+      combinations: selectedTabSet.has(COMBINATION_TAB)
+        ? payload.combinations
+        : Array.isArray(previous.combinations)
+          ? previous.combinations
+          : payload.combinations,
+      note: selectedTabSet.has(NOTE_TAB)
+        ? payload.note
+        : previous.note ?? payload.note,
+      tutorial: selectedTabSet.has(TUTORIAL_TAB)
+        ? payload.tutorial
+        : Array.isArray(previous.tutorial)
+          ? previous.tutorial
+          : payload.tutorial,
+      calculator: selectedTabSet.has(CALCULATOR_TAB)
+        ? payload.calculator
+        : Array.isArray(previous.calculator)
+          ? previous.calculator
+          : payload.calculator,
+    };
+  }
+
   private async computeSyncDiff(
     payload: ValidatedRegistryPayload,
     source: SyncSourceScope,
+    partialScope: PartialSyncDiffScope = {},
   ): Promise<SyncDiffResult> {
     const added: SyncDiffAddedItem[] = [];
     const changed: SyncDiffChangedItem[] = [];
@@ -658,7 +920,13 @@ export class CmsSyncService implements OnModuleInit {
     ]);
 
     if (source !== 'drive') {
-      const existingStackMap = new Map(existingStacks.map((s) => [s.slug, s]));
+      const scopedExistingStacks = partialScope.selectedTechStackLayers
+        ? existingStacks.filter((s) =>
+            partialScope.selectedTechStackLayers!.has(s.layer.toLowerCase()),
+          )
+        : existingStacks;
+
+      const existingStackMap = new Map(scopedExistingStacks.map((s) => [s.slug, s]));
       const incomingStackSlugs = new Set<string>();
 
       for (const stack of payload.techStacks) {
@@ -688,8 +956,8 @@ export class CmsSyncService implements OnModuleInit {
         }
       }
 
-      for (const existing of existingStacks) {
-        if (!incomingStackSlugs.has(existing.slug)) {
+      for (const existing of scopedExistingStacks) {
+        if (existing.sourceType !== 'MANUAL' && !incomingStackSlugs.has(existing.slug)) {
           removed.push({
             entityType: 'TechStack',
             slug: existing.slug,
@@ -699,57 +967,68 @@ export class CmsSyncService implements OnModuleInit {
         }
       }
 
-      const rawJson = activeSnapshot?.rawPayloadJson as
-        | { combinations?: ValidatedCombination[] }
-        | null
-        | undefined;
-      const existingCombinations = Array.isArray(rawJson?.combinations)
-        ? rawJson.combinations
-        : [];
-      const existingComboMap = new Map(existingCombinations.map((c) => [c.slug, c]));
-      const incomingComboSlugs = new Set<string>();
+      if (partialScope.includeCombinations !== false) {
+        const rawJson = activeSnapshot?.rawPayloadJson as
+          | { combinations?: ValidatedCombination[] }
+          | null
+          | undefined;
+        const existingCombinations = Array.isArray(rawJson?.combinations)
+          ? rawJson.combinations
+          : [];
+        const existingComboMap = new Map(existingCombinations.map((c) => [c.slug, c]));
+        const incomingComboSlugs = new Set<string>();
 
-      for (const combo of payload.combinations) {
-        incomingComboSlugs.add(combo.slug);
-        const existing = existingComboMap.get(combo.slug);
-        if (!existing) {
-          added.push({
-            entityType: 'Combination',
-            slug: combo.slug,
-            name: combo.name,
-            layer: combo.field,
-          });
-          continue;
+        for (const combo of payload.combinations) {
+          incomingComboSlugs.add(combo.slug);
+          const existing = existingComboMap.get(combo.slug);
+          if (!existing) {
+            added.push({
+              entityType: 'Combination',
+              slug: combo.slug,
+              name: combo.name,
+              layer: combo.field,
+            });
+            continue;
+          }
+
+          const changes = this.diffCombinationFields(existing, combo);
+          if (changes.length > 0) {
+            changed.push({
+              entityType: 'Combination',
+              slug: combo.slug,
+              name: combo.name,
+              layer: combo.field,
+              changes,
+            });
+          } else {
+            unchangedCount += 1;
+          }
         }
 
-        const changes = this.diffCombinationFields(existing, combo);
-        if (changes.length > 0) {
-          changed.push({
-            entityType: 'Combination',
-            slug: combo.slug,
-            name: combo.name,
-            layer: combo.field,
-            changes,
-          });
-        } else {
-          unchangedCount += 1;
-        }
-      }
-
-      for (const existing of existingCombinations) {
-        if (!incomingComboSlugs.has(existing.slug)) {
-          removed.push({
-            entityType: 'Combination',
-            slug: existing.slug,
-            name: existing.name,
-            layer: existing.field,
-          });
+        for (const existing of existingCombinations) {
+          if (!incomingComboSlugs.has(existing.slug)) {
+            removed.push({
+              entityType: 'Combination',
+              slug: existing.slug,
+              name: existing.name,
+              layer: existing.field,
+            });
+          }
         }
       }
     }
 
     if (source !== 'sheets') {
-      const existingNodeMap = new Map(existingSkillNodes.map((n) => [n.slug, n]));
+      const driveScope = partialScope.drivePartialScope;
+      const scopedExistingNodes = driveScope
+        ? existingSkillNodes.filter(
+            (n) =>
+              driveScope.inScopePillars.has(n.pillar as DrivePillar) ||
+              (typeof n.sourcePath === 'string' && driveScope.inScopeSourcePaths.has(n.sourcePath)),
+          )
+        : existingSkillNodes;
+
+      const existingNodeMap = new Map(scopedExistingNodes.map((n) => [n.slug, n]));
       const incomingNodeSlugs = new Set<string>();
 
       for (const node of payload.skillsTree) {
@@ -779,8 +1058,8 @@ export class CmsSyncService implements OnModuleInit {
         }
       }
 
-      for (const existing of existingSkillNodes) {
-        if (!incomingNodeSlugs.has(existing.slug)) {
+      for (const existing of scopedExistingNodes) {
+        if (existing.sourceType !== 'MANUAL' && !incomingNodeSlugs.has(existing.slug)) {
           removed.push({
             entityType: 'SkillNode',
             slug: existing.slug,
@@ -1026,6 +1305,7 @@ export class CmsSyncService implements OnModuleInit {
         }),
         this.redisService.setJson(REDIS_CACHE_KEYS.TEMPLATES_APPROVED, approvedTemplates),
         this.redisService.setJson(REDIS_CACHE_KEYS.SKILLS_TREE, payload.skillsTree),
+        this.redisService.delByPrefix?.('skills:tree:nodes:'),
         this.redisService.delByPrefix?.(REDIS_CACHE_KEYS.CALCULATOR_ESTIMATE_PREFIX),
       ]);
     } catch (error) {

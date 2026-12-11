@@ -30,7 +30,7 @@ function resolveOAuthErrorMessage(errorCode: string): string {
 function AuthCallbackHandler() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { setSessionFromTokens, openAuthModal } = useAuth();
+  const { setSessionFromTokens } = useAuth();
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [retryRedirect, setRetryRedirect] = useState<string>("/");
 
@@ -69,8 +69,14 @@ function AuthCallbackHandler() {
       const state = searchParams.get("state");
       const provider =
         hashParams.get("provider") ?? searchParams.get("provider");
+      const rawRedirect =
+        hashParams.get("redirect") ?? searchParams.get("redirect");
+      const rawRememberMe =
+        hashParams.get("rememberMe") ?? searchParams.get("rememberMe");
+      const rememberMe = rawRememberMe !== "false";
       const redirectTo = sanitizeRedirectPath(
-        hashParams.get("redirect") ?? searchParams.get("redirect")
+        rawRedirect && rawRedirect !== "/" ? rawRedirect : "/user",
+        "/user"
       );
 
       if (
@@ -91,10 +97,13 @@ function AuthCallbackHandler() {
 
       try {
         if (accessToken) {
-          const loadedUser = await setSessionRef.current({
-            accessToken,
-            refreshToken: refreshToken ?? "",
-          });
+          const loadedUser = await setSessionRef.current(
+            {
+              accessToken,
+              refreshToken: refreshToken ?? "",
+            },
+            rememberMe
+          );
           if (!loadedUser) {
             if (isMountedRef.current) {
               setRetryRedirect(redirectTo);
@@ -118,10 +127,13 @@ function AuthCallbackHandler() {
               method: "GET",
             }
           );
-          const loadedUser = await setSessionRef.current({
-            accessToken: response.data.accessToken,
-            refreshToken: response.data.refreshToken,
-          });
+          const loadedUser = await setSessionRef.current(
+            {
+              accessToken: response.data.accessToken,
+              refreshToken: response.data.refreshToken,
+            },
+            rememberMe
+          );
           if (!loadedUser) {
             if (isMountedRef.current) {
               setRetryRedirect(redirectTo);
@@ -170,14 +182,15 @@ function AuthCallbackHandler() {
           </div>
 
           <div className="flex flex-col gap-2.5 sm:flex-row">
-            <Button
-              type="button"
-              onClick={() => openAuthModal(retryRedirect)}
-              className="min-h-11 flex-1 gap-2"
+            <Link
+              href={`/login?redirect=${encodeURIComponent(retryRedirect)}`}
+              className="flex-1"
             >
-              <LogIn className="h-4 w-4" />
-              <span>Thử đăng nhập lại</span>
-            </Button>
+              <Button type="button" className="min-h-11 w-full gap-2">
+                <LogIn className="h-4 w-4" />
+                <span>Thử đăng nhập lại</span>
+              </Button>
+            </Link>
             <Link href="/" className="flex-1">
               <Button variant="outline" className="min-h-11 w-full">
                 Về trang chủ (/)

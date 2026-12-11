@@ -170,6 +170,43 @@ describe('CmsController RBAC & CmsSyncService Rollback', () => {
     expect(asyncRes).toMatchObject({ queued: true, jobId: 'job-99' });
   });
 
+  it('exposes GET /api/v1/admin/sync/sources for ADMIN only', async () => {
+    const sampleSources = {
+      spreadsheet: {
+        id: 'sheet-1',
+        title: 'Framework',
+        tabs: [
+          { name: 'Client', index: 0 },
+          { name: 'Server', index: 1 },
+        ],
+      },
+      drive: {
+        folders: [
+          {
+            key: 'knowledge' as const,
+            id: 'folder-k',
+            name: 'Knowledge',
+            files: [{ id: 'file-1', name: 'Clean.md', mimeType: 'text/markdown' }],
+          },
+          {
+            key: 'programming_language' as const,
+            id: 'folder-pl',
+            name: 'Programming_Language',
+            files: [],
+          },
+        ],
+      },
+    };
+    const getSourcesSpy = vi.fn().mockResolvedValue(sampleSources);
+    const controller = new CmsController({
+      getAvailableSyncSources: getSourcesSpy,
+    } as unknown as CmsSyncService);
+
+    const res = await controller.getSyncSources();
+    expect(getSourcesSpy).toHaveBeenCalledTimes(1);
+    expect(res).toEqual(sampleSources);
+  });
+
   it('aborts transaction and logs SyncStatus.FAILED on 422 validation error without touching active snapshot', async () => {
     const connector = {
       fetchAll: vi.fn().mockResolvedValue({

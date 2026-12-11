@@ -1,7 +1,9 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
   HttpStatus,
   Param,
   ParseUUIDPipe,
@@ -31,6 +33,8 @@ import {
 } from './cms-sync.service.js';
 import {
   BackgroundSyncAcceptedDto,
+  DeleteSyncLogsDto,
+  DeleteSyncLogsResponseDto,
   QuerySyncLogsDto,
   SyncExecutionResponseDto,
   TriggerSyncDto,
@@ -48,6 +52,12 @@ async function executeSyncTrigger(
     progLangFolderId: dto.progLangFolderId,
   };
 
+  const scopeOptions = {
+    ...(dto.sheetTabs !== undefined ? { sheetTabs: dto.sheetTabs } : {}),
+    ...(dto.driveFolderKeys !== undefined ? { driveFolderKeys: dto.driveFolderKeys } : {}),
+    ...(dto.driveFileIds !== undefined ? { driveFileIds: dto.driveFileIds } : {}),
+  };
+
   if (dto.async) {
     res.status(HttpStatus.ACCEPTED);
     return cmsSyncService.enqueueAsyncSync(user.id, overrides, dto.source);
@@ -60,6 +70,7 @@ async function executeSyncTrigger(
       dryRun: true,
       source: dto.source,
       ...overrides,
+      ...scopeOptions,
     });
   }
 
@@ -68,6 +79,7 @@ async function executeSyncTrigger(
     triggeredById: user.id,
     source: dto.source,
     ...overrides,
+    ...scopeOptions,
   });
 }
 
@@ -78,6 +90,18 @@ async function executeSyncTrigger(
 @Controller('v1/admin/sync')
 export class CmsController {
   constructor(private readonly cmsSyncService: CmsSyncService) {}
+
+  @Get('sources')
+  @ApiOperation({
+    summary: 'List available Google Sheets tabs & Google Drive folders/files for selective CMS sync (Admin only)',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Available Google Sheets tabs and Google Drive folders/files',
+  })
+  async getSyncSources() {
+    return this.cmsSyncService.getAvailableSyncSources();
+  }
 
   @Throttle({ default: { limit: 5, ttl: 60000 } })
   @Post()
@@ -120,6 +144,20 @@ export class CmsController {
   @ApiResponse({ status: 404, description: 'Sync log not found' })
   async getSyncLogById(@Param('id', ParseUUIDPipe) id: string) {
     return this.cmsSyncService.getSyncLogById(id);
+  }
+
+  @Delete('logs')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Bulk delete selected CMS sync logs (Admin only)' })
+  @ApiResponse({
+    status: 200,
+    description: 'Deleted count returned',
+    type: DeleteSyncLogsResponseDto,
+  })
+  async deleteSyncLogs(
+    @Body() dto: DeleteSyncLogsDto,
+  ): Promise<{ deletedCount: number }> {
+    return this.cmsSyncService.deleteSyncLogs(dto.ids);
   }
 }
 

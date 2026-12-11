@@ -69,6 +69,7 @@ interface GoogleUserInfo {
 interface OAuthStatePayload {
   provider: 'github' | 'google';
   redirect: string;
+  rememberMe?: boolean;
   createdAt: number;
 }
 
@@ -126,7 +127,11 @@ export class AuthService {
     }
   }
 
-  buildPortalCallbackRedirect(tokens: AuthTokensResponse, redirectPath: string): string {
+  buildPortalCallbackRedirect(
+    tokens: AuthTokensResponse,
+    redirectPath: string,
+    rememberMe = true,
+  ): string {
     const portalUrl = this.configService
       .get('CLIENT_PORTAL_URL', { infer: true })
       .replace(/\/+$/, '');
@@ -135,6 +140,7 @@ export class AuthService {
       accessToken: tokens.accessToken,
       refreshToken: tokens.refreshToken,
       redirect: safeRedirect,
+      rememberMe: String(rememberMe),
     });
     return `${portalUrl}/auth/callback#${fragmentParams.toString()}`;
   }
@@ -157,7 +163,7 @@ export class AuthService {
     return `${portalUrl}/auth/callback?${params.toString()}`;
   }
 
-  async createGitHubAuthorizeUrl(redirect?: string): Promise<string> {
+  async createGitHubAuthorizeUrl(redirect?: string, rememberMe = true): Promise<string> {
     const clientId = (this.configService.get('GITHUB_CLIENT_ID', { infer: true }) ?? '').trim();
     if (clientId.length === 0) {
       this.logger.warn('GitHub OAuth requested but GITHUB_CLIENT_ID is not configured');
@@ -172,6 +178,7 @@ export class AuthService {
       {
         provider: 'github',
         redirect: safeRedirect,
+        rememberMe,
         createdAt: Date.now(),
       } satisfies OAuthStatePayload,
       AUTH_OAUTH_STATE_TTL_SECONDS,
@@ -191,8 +198,9 @@ export class AuthService {
   async handleGitHubCallback(
     code: string,
     state: string,
-  ): Promise<{ tokens: AuthTokensResponse; redirect: string }> {
+  ): Promise<{ tokens: AuthTokensResponse; redirect: string; rememberMe: boolean }> {
     const storedState = await this.consumeOAuthState(state, 'github');
+    const rememberMe = storedState.rememberMe ?? true;
     const clientId = this.requireGitHubClientId();
     const clientSecret = this.requireGitHubClientSecret();
     const redirectUri = this.buildServerCallbackUrl('github');
@@ -216,15 +224,16 @@ export class AuthService {
 
     const profile = await this.fetchGitHubProfile(tokenPayload.access_token);
     const user = await this.upsertGitHubUser(profile, tokenPayload.access_token);
-    const tokens = await this.issueTokenPair(user);
+    const tokens = await this.issueTokenPair(user, rememberMe);
 
     return {
       tokens,
       redirect: this.sanitizeRedirectPath(storedState.redirect),
+      rememberMe,
     };
   }
 
-  async createGoogleAuthorizeUrl(redirect?: string): Promise<string> {
+  async createGoogleAuthorizeUrl(redirect?: string, rememberMe = true): Promise<string> {
     const clientId = (this.configService.get('GOOGLE_CLIENT_ID', { infer: true }) ?? '').trim();
     if (clientId.length === 0) {
       this.logger.warn('Google OAuth requested but GOOGLE_CLIENT_ID is not configured');
@@ -239,6 +248,7 @@ export class AuthService {
       {
         provider: 'google',
         redirect: safeRedirect,
+        rememberMe,
         createdAt: Date.now(),
       } satisfies OAuthStatePayload,
       AUTH_OAUTH_STATE_TTL_SECONDS,
@@ -281,7 +291,11 @@ export class AuthService {
         provider === 'github'
           ? await this.handleGitHubCallback(code, state)
           : await this.handleGoogleCallback(code, state);
-      return this.buildPortalCallbackRedirect(result.tokens, result.redirect);
+      return this.buildPortalCallbackRedirect(
+        result.tokens,
+        result.redirect,
+        result.rememberMe,
+      );
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown OAuth callback error';
       this.logger.warn(`OAuth ${provider} callback failed: ${message}`);
@@ -299,8 +313,9 @@ export class AuthService {
   async handleGoogleCallback(
     code: string,
     state: string,
-  ): Promise<{ tokens: AuthTokensResponse; redirect: string }> {
+  ): Promise<{ tokens: AuthTokensResponse; redirect: string; rememberMe: boolean }> {
     const storedState = await this.consumeOAuthState(state, 'google');
+    const rememberMe = storedState.rememberMe ?? true;
     const clientId = this.requireGoogleClientId();
     const clientSecret = this.requireGoogleClientSecret();
     const redirectUri = this.buildServerCallbackUrl('google');
@@ -325,25 +340,31 @@ export class AuthService {
 
     const profile = await this.fetchGoogleProfile(tokenPayload.access_token);
     const user = await this.upsertGoogleUser(profile);
-    const tokens = await this.issueTokenPair(user);
+    const tokens = await this.issueTokenPair(user, rememberMe);
 
     return {
       tokens,
       redirect: this.sanitizeRedirectPath(storedState.redirect),
+      rememberMe,
     };
   }
 
-  async loginWithVerifiedEmail(verifiedEmail: string): Promise<AuthTokensResponse> {
+  async loginWithVerifiedEmail(
+    verifiedEmail: string,
+    options: { rememberMe?: boolean; displayName?: string } = {},
+  ): Promise<AuthTokensResponse> {
+    const rememberMe = options.rememberMe ?? true;
     const normalizedEmail = verifiedEmail.trim().toLowerCase();
     const existing = await this.prismaService.user.findUnique({
       where: { email: normalizedEmail },
     });
 
     if (existing) {
-      return this.issueTokenPair(existing);
+      return this.issueTokenPair(existing, rememberMe);
     }
 
-    const username = await this.generateUniqueUsername(normalizedEmail.split('@')[0] || 'member');
+    const baseUsername = options.displayName?.trim() || normalizedEmail.split('@')[0] || 'member';
+    const username = await this.generateUniqueUsername(baseUsername);
     const created = await this.prismaService.user.create({
       data: {
         email: normalizedEmail,
@@ -352,7 +373,7 @@ export class AuthService {
       },
     });
 
-    return this.issueTokenPair(created);
+    return this.issueTokenPair(created, rememberMe);
   }
 
   async initiateDeviceFlow(): Promise<GitHubDeviceCodeResponse> {
@@ -410,14 +431,15 @@ export class AuthService {
   }
 
   async login(dto: LoginDto): Promise<AuthTokensResponse> {
+    const rememberMe = dto.rememberMe ?? true;
     if (dto.oauth_token) {
       const profile = await this.fetchGitHubProfile(dto.oauth_token);
       const user = await this.upsertGitHubUser(profile, dto.oauth_token);
-      return this.issueTokenPair(user);
+      return this.issueTokenPair(user, rememberMe);
     }
 
     if (dto.email !== undefined || dto.password !== undefined) {
-      return this.loginWithDevAdminBypass(dto.email, dto.password);
+      return this.loginWithDevAdminBypass(dto.email, dto.password, rememberMe);
     }
 
     if (dto.dev_username) {
@@ -440,7 +462,7 @@ export class AuthService {
         },
       });
 
-      return this.issueTokenPair(user);
+      return this.issueTokenPair(user, rememberMe);
     }
 
     throw new BadRequestException(
@@ -451,6 +473,7 @@ export class AuthService {
   private async loginWithDevAdminBypass(
     rawEmail?: string,
     rawPassword?: string,
+    rememberMe = true,
   ): Promise<AuthTokensResponse> {
     const nodeEnv = this.configService.get('NODE_ENV', { infer: true });
     if (nodeEnv !== 'development') {
@@ -482,7 +505,7 @@ export class AuthService {
     }
 
     const adminUser = await this.resolveSingleDevAdminUser(configuredEmail);
-    return this.issueTokenPair(adminUser);
+    return this.issueTokenPair(adminUser, rememberMe);
   }
 
   private constantTimeStringEqual(left: string, right: string): boolean {
@@ -582,7 +605,7 @@ export class AuthService {
     const remainingTtl = Math.max(1, payload.exp - nowSeconds);
     await this.setRedisKey(usedKey, payload.sub, remainingTtl);
 
-    return this.issueTokenPair(user);
+    return this.issueTokenPair(user, payload.rememberMe ?? true);
   }
 
   private async getRedisKey(key: string): Promise<string | null> {
@@ -658,7 +681,10 @@ export class AuthService {
     };
   }
 
-  private async issueTokenPair(user: User): Promise<AuthTokensResponse> {
+  private async issueTokenPair(
+    user: User,
+    rememberMe = true,
+  ): Promise<AuthTokensResponse> {
     const secret = this.configService.get('JWT_SECRET', { infer: true });
     const expiresIn = this.configService.get('JWT_EXPIRES_IN', { infer: true });
 
@@ -678,6 +704,7 @@ export class AuthService {
       role: user.role,
       jti: randomUUID(),
       type: 'refresh',
+      rememberMe,
     };
 
     const accessOptions: JwtSignOptions = {
@@ -687,7 +714,7 @@ export class AuthService {
 
     const refreshOptions: JwtSignOptions = {
       secret,
-      expiresIn: '30d',
+      expiresIn: rememberMe ? '30d' : '24h',
     };
 
     const [accessToken, refreshToken] = await Promise.all([
