@@ -163,6 +163,7 @@ export async function executeInit(
   const { stacks: availableStacks, source: registrySource } = await loadAvailableStacks({
     apiUrl: config.apiUrl,
     homeDir: config.homeDir,
+    cacheDir: config.cacheDir,
     fetchImpl: deps.fetchImpl,
     onOfflineFallback: (reason) => {
       printer.warn(`Offline mode (${reason}); using cached registry.`);

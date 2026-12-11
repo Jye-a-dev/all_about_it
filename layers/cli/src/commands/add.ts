@@ -55,6 +55,7 @@ export async function executeAdd(
   const { stacks, source: registrySource } = await loadAvailableStacks({
     apiUrl: config.apiUrl,
     homeDir: config.homeDir,
+    cacheDir: config.cacheDir,
     layer: normalizedLayer,
     fetchImpl: deps.fetchImpl,
     onOfflineFallback: (reason) => {

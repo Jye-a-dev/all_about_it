@@ -78,6 +78,7 @@ export function extractStacksFromRegistry(registry: Record<string, unknown>): St
 export async function loadAvailableStacks(options: {
   apiUrl: string;
   homeDir: string;
+  cacheDir?: string;
   layer?: StitchLayer;
   fetchImpl?: typeof fetch;
   onOfflineFallback?: (reason: string) => void;
@@ -96,6 +97,7 @@ export async function loadAvailableStacks(options: {
     const regResult = await fetchRegistryWithCache({
       apiUrl: options.apiUrl,
       homeDir: options.homeDir,
+      cacheDir: options.cacheDir,
       fetchImpl: options.fetchImpl,
       onOfflineFallback: (reason) => options.onOfflineFallback?.(reason),
     });

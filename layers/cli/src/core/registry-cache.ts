@@ -24,6 +24,8 @@ export interface RegistryFetchResult {
 export interface FetchRegistryOptions {
   apiUrl: string;
   homeDir: string;
+  cacheDir?: string;
+  force?: boolean;
   fetchImpl?: typeof fetch;
   onOfflineFallback?: (reason: string, entry: RegistryCacheEntry) => void;
 }
@@ -99,13 +101,14 @@ export async function fetchRegistryWithCache(
   options: FetchRegistryOptions,
 ): Promise<RegistryFetchResult> {
   const fetchFn = options.fetchImpl ?? globalThis.fetch;
-  const cached = await readRegistryCache(options.homeDir);
+  const targetCacheDir = options.cacheDir ?? options.homeDir;
+  const cached = await readRegistryCache(targetCacheDir);
   const endpoint = `${options.apiUrl.replace(/\/+$/, '')}/api/v1/registry`;
 
   const headers: Record<string, string> = {
     Accept: 'application/json',
   };
-  if (cached?.etag) {
+  if (!options.force && cached?.etag) {
     headers['If-None-Match'] = cached.etag;
   }
 
@@ -148,7 +151,7 @@ export async function fetchRegistryWithCache(
     registry,
   };
 
-  await writeRegistryCache(nextEntry, options.homeDir);
+  await writeRegistryCache(nextEntry, targetCacheDir);
 
   return {
     source: 'network',
