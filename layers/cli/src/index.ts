@@ -82,6 +82,7 @@ export function buildCliProgram(): Command {
 
 export async function run(argv: string[] = process.argv): Promise<void> {
   const program = buildCliProgram();
+  const isJson = argv.includes('--json');
 
   try {
     await program.parseAsync(argv);
@@ -95,35 +96,43 @@ export async function run(argv: string[] = process.argv): Promise<void> {
       return;
     }
 
-    const printer = createPrinter();
+    const printer = createPrinter({ json: isJson });
+    const emitError = (msg: string, exitCode: number) => {
+      if (isJson) {
+        printer.json({ success: false, error: msg });
+      } else {
+        printer.error(msg);
+      }
+      process.exitCode = exitCode;
+    };
 
     if (err instanceof PromptCancelledError) {
-      printer.warn(err.message);
+      if (isJson) {
+        printer.json({ success: false, error: err.message });
+      } else {
+        printer.warn(err.message);
+      }
       process.exitCode = 130;
       return;
     }
 
     if (err instanceof ZodError) {
-      printer.error(`Validation failed: ${formatZodError(err)}`);
-      process.exitCode = 2;
+      emitError(`Validation failed: ${formatZodError(err)}`, 2);
       return;
     }
 
     if (err instanceof ApiClientError) {
-      printer.error(`API error (${err.statusCode}): ${err.message}`);
-      process.exitCode = 1;
+      emitError(`API error (${err.statusCode}): ${err.message}`, 1);
       return;
     }
 
     if (err instanceof IntegrityError) {
-      printer.error(`Integrity check failed: ${err.message}`);
-      process.exitCode = 1;
+      emitError(`Integrity check failed: ${err.message}`, 1);
       return;
     }
 
     const message = err instanceof Error ? err.message : String(err);
-    printer.error(message);
-    process.exitCode = 1;
+    emitError(message, 1);
   }
 }
 

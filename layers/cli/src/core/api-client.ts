@@ -53,7 +53,7 @@ export interface ApiClientOptions {
   fetchImpl?: typeof fetch;
 }
 
-function computeExpiresAt(expiresIn?: string): string {
+export function computeExpiresAt(expiresIn?: string): string {
   const defaultMs = 7 * 24 * 60 * 60 * 1000;
   if (!expiresIn) {
     return new Date(Date.now() + defaultMs).toISOString();
@@ -152,7 +152,7 @@ export class ApiClient {
       ...options.headers,
     };
 
-    if (accessToken) {
+    if (accessToken && !headers.Authorization) {
       headers.Authorization = `Bearer ${accessToken}`;
     }
 
