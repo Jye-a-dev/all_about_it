@@ -1,0 +1,141 @@
+import { readFileSync } from 'node:fs';
+import { isCancel } from '@clack/prompts';
+import { Command, CommanderError } from 'commander';
+import { ZodError } from 'zod';
+import { createAddCommand } from './commands/add.js';
+import { createDoctorCommand } from './commands/doctor.js';
+import { createEnvCommand } from './commands/env-sync.js';
+import { createInitCommand } from './commands/init.js';
+import { createLoginCommand, type GlobalCliOptions } from './commands/login.js';
+import { ApiClientError } from './core/api-client.js';
+import { IntegrityError } from './core/integrity-guard.js';
+import { createPrinter } from './lib/printer.js';
+
+interface PackageJson {
+  name?: string;
+  version?: string;
+  description?: string;
+}
+
+export class PromptCancelledError extends Error {
+  constructor(message = 'Operation cancelled by user.') {
+    super(message);
+    this.name = 'PromptCancelledError';
+  }
+}
+
+export function assertNotCancelled<T>(value: T | symbol): T {
+  if (isCancel(value)) {
+    throw new PromptCancelledError();
+  }
+  return value;
+}
+
+function readPackageMeta(): PackageJson {
+  const pkgUrl = new URL('../package.json', import.meta.url);
+  const raw = readFileSync(pkgUrl, 'utf8');
+  return JSON.parse(raw) as PackageJson;
+}
+
+function formatZodError(err: ZodError): string {
+  return err.issues
+    .map((issue) => {
+      const issuePath = issue.path.length > 0 ? issue.path.join('.') : 'input';
+      return `${issuePath}: ${issue.message}`;
+    })
+    .join('; ');
+}
+
+export function buildCliProgram(): Command {
+  const pkg = readPackageMeta();
+  const program = new Command();
+
+  program
+    .name('allaboutit')
+    .description(pkg.description ?? 'AllAboutIT CLI — Multi-layer architecture stitcher')
+    .version(pkg.version ?? '0.0.1', '-V, --version', 'Output the version number')
+    .option('--api-url <url>', 'Override AllAboutIT API / Edge Gateway base URL')
+    .option('--json', 'Output structured JSON to stdout', false)
+    .option('-y, --yes', 'Automatically confirm interactive prompts', false)
+    .option('--no-input', 'Disable interactive prompts')
+    .option('-v, --verbose', 'Enable verbose debug output to stderr', false)
+    .option('-q, --quiet', 'Suppress non-error output', false)
+    .exitOverride()
+    .showHelpAfterError('(add --help for additional information)');
+
+  program.hook('preAction', (_thisCommand, actionCommand) => {
+    const opts = actionCommand.optsWithGlobals<GlobalCliOptions>();
+    if (opts.verbose && opts.quiet) {
+      const printer = createPrinter({ verbose: true });
+      printer.warn('Both --verbose and --quiet specified; errors and debug logs may still appear.');
+    }
+  });
+
+  program.addCommand(createLoginCommand());
+  program.addCommand(createInitCommand());
+  program.addCommand(createAddCommand());
+  program.addCommand(createDoctorCommand());
+  program.addCommand(createEnvCommand());
+
+  return program;
+}
+
+export async function run(argv: string[] = process.argv): Promise<void> {
+  const program = buildCliProgram();
+
+  try {
+    await program.parseAsync(argv);
+  } catch (err: unknown) {
+    if (err instanceof CommanderError) {
+      if (err.code === 'commander.helpDisplayed' || err.code === 'commander.version') {
+        process.exitCode = 0;
+        return;
+      }
+      process.exitCode = 2;
+      return;
+    }
+
+    const printer = createPrinter();
+
+    if (err instanceof PromptCancelledError) {
+      printer.warn(err.message);
+      process.exitCode = 130;
+      return;
+    }
+
+    if (err instanceof ZodError) {
+      printer.error(`Validation failed: ${formatZodError(err)}`);
+      process.exitCode = 2;
+      return;
+    }
+
+    if (err instanceof ApiClientError) {
+      printer.error(`API error (${err.statusCode}): ${err.message}`);
+      process.exitCode = 1;
+      return;
+    }
+
+    if (err instanceof IntegrityError) {
+      printer.error(`Integrity check failed: ${err.message}`);
+      process.exitCode = 1;
+      return;
+    }
+
+    const message = err instanceof Error ? err.message : String(err);
+    printer.error(message);
+    process.exitCode = 1;
+  }
+}
+
+process.on('SIGINT', () => {
+  process.stderr.write('\nInterrupted (SIGINT).\n');
+  process.exit(130);
+});
+
+const isMainEntry =
+  process.argv[1] !== undefined &&
+  (process.argv[1].endsWith('index.js') || process.argv[1].endsWith('index.ts'));
+
+if (isMainEntry) {
+  await run(process.argv);
+}

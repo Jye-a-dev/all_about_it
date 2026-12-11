@@ -3,3 +3,5 @@ packages:
   - "layers/server"
   - "layers/cli"
   - "packages/*"
+minimumReleaseAgeExclude:
+  - "@types/node@26.6.12"
