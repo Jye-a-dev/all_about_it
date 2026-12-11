@@ -118,6 +118,15 @@ describe('HTTP Hardening, Payload Limit, Swagger Gate, CORS & Throttle Envelope 
         .set('Origin', 'https://evil.example.com');
       expect(blocked.status).toBe(200);
       expect(blocked.headers['access-control-allow-origin']).toBeUndefined();
+
+      const preflight = await request(app.getHttpServer() as SupertestTarget)
+        .options('/api/v1/test-hardening/echo')
+        .set('Origin', 'http://localhost:5000')
+        .set('Access-Control-Request-Method', 'POST')
+        .set('Access-Control-Request-Headers', 'Content-Type,Authorization,X-Requested-With,X-CSRF-Token');
+      expect(preflight.status).toBe(204);
+      expect(preflight.headers['access-control-allow-headers']).toContain('X-Requested-With');
+      expect(preflight.headers['access-control-allow-headers']).toContain('X-CSRF-Token');
     });
 
     it('hides Swagger /docs, /docs-json, /docs-yaml in production (404 JSON envelope)', async () => {

@@ -24,6 +24,7 @@ export interface ErrorResponseBody {
   path: string;
   timestamp: string;
   errors?: unknown[];
+  authUrl?: string;
 }
 
 const DEFAULT_RETRY_AFTER_SECONDS = 60;
@@ -115,6 +116,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
     let message: string | string[] = 'Internal server error';
     let codeCandidate: unknown;
     let details: unknown[] | undefined;
+    let authUrl: string | undefined;
 
     if (exception instanceof HttpException) {
       const exceptionResponse = exception.getResponse();
@@ -128,6 +130,9 @@ export class HttpExceptionFilter implements ExceptionFilter {
         codeCandidate = resObj.code ?? resObj.error;
         if (Array.isArray(resObj.errors)) {
           details = resObj.errors;
+        }
+        if (typeof resObj.authUrl === 'string' && resObj.authUrl.startsWith('https://')) {
+          authUrl = resObj.authUrl;
         }
       }
       if (status >= 500) {
@@ -160,6 +165,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
       path: request.path ?? request.url,
       timestamp: new Date().toISOString(),
       ...(details ? { errors: details } : {}),
+      ...(authUrl ? { authUrl } : {}),
     };
 
     response.status(status).json(body);

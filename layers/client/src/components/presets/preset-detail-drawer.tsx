@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Check,
   CloudUpload,
@@ -8,6 +8,7 @@ import {
   Download,
   ExternalLink,
   GitBranch,
+  KeyRound,
   Layers,
   Loader2,
   Terminal,
@@ -16,8 +17,48 @@ import {
 import { Button } from "@/components/ui/button";
 import { PRESETS_COPY } from "@/constants/copy";
 import { ApiError } from "@/lib/api-client";
-import { exportPresetToDrive, exportPresetToGitHub } from "@/lib/presets-api";
+import {
+  exportPresetToDrive,
+  exportPresetToGitHub,
+  fetchDriveAuthUrl,
+} from "@/lib/presets-api";
+import { isSafeExternalUrl } from "@/lib/security-guard";
 import type { PresetRecord } from "@/types/calculator";
+
+const GITHUB_REPO_NAME_REGEX = /^[a-zA-Z0-9._-]{1,100}$/;
+
+function readDriveTokenFromHash(): string {
+  if (typeof window === "undefined" || !window.location.hash) {
+    return "";
+  }
+  const hashParams = new URLSearchParams(window.location.hash.slice(1));
+  return hashParams.get("access_token") ?? "";
+}
+
+function slugifyRepoName(title: string): string {
+  const cleaned = title
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9._-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 100);
+  return cleaned || "allaboutit-blueprint";
+}
+
+function extractApiErrorDetails(err: ApiError): {
+  code?: string;
+  authUrl?: string;
+} {
+  if (!err.data || typeof err.data !== "object") {
+    return {};
+  }
+  const data = err.data as Record<string, unknown>;
+  return {
+    code: typeof data.error === "string" ? data.error : undefined,
+    authUrl: typeof data.authUrl === "string" ? data.authUrl : undefined,
+  };
+}
 
 const LAYER_LOCKED_PORTS: Readonly<Record<string, number>> = {
   client: 5000,
@@ -40,13 +81,37 @@ export default function PresetDetailDrawer({
   const [copiedEnv, setCopiedEnv] = useState(false);
   const [copiedCli, setCopiedCli] = useState(false);
   const [exportingTarget, setExportingTarget] = useState<
-    "github" | "drive" | null
+    "github" | "drive" | "drive-auth" | null
   >(null);
+  const [repoName, setRepoName] = useState(() => slugifyRepoName(preset.title));
+  const [isPrivateRepo, setIsPrivateRepo] = useState(true);
+  const [driveFolderName, setDriveFolderName] = useState(
+    () => `AllAboutIT - ${preset.title}`
+  );
+  // Kept strictly in component memory; never persisted to localStorage.
+  const [driveAccessToken, setDriveAccessToken] = useState(() =>
+    readDriveTokenFromHash()
+  );
+  const [driveAuthUrl, setDriveAuthUrl] = useState<string | null>(null);
   const [exportSuccess, setExportSuccess] = useState<{
     label: string;
     url?: string;
   } | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.location.hash) {
+      return;
+    }
+    const hashParams = new URLSearchParams(window.location.hash.slice(1));
+    if (hashParams.has("access_token")) {
+      window.history.replaceState(
+        null,
+        "",
+        window.location.pathname + window.location.search
+      );
+    }
+  }, []);
 
   const cliCommand = `${PRESETS_COPY.cliPrefix} ${preset.id}`;
   const envContent =
@@ -84,24 +149,93 @@ export default function PresetDetailDrawer({
     }
   };
 
-  const handleExport = async (target: "github" | "drive") => {
-    setExportingTarget(target);
+  const handleExportGithub = async () => {
+    const trimmedRepo = repoName.trim();
+    if (!GITHUB_REPO_NAME_REGEX.test(trimmedRepo)) {
+      setExportError(PRESETS_COPY.detailDrawer.githubRepoInvalidError);
+      return;
+    }
+
+    setExportingTarget("github");
     setExportSuccess(null);
     setExportError(null);
     try {
-      const res =
-        target === "github"
-          ? await exportPresetToGitHub(preset.id)
-          : await exportPresetToDrive(preset.id);
+      const res = await exportPresetToGitHub({
+        presetId: preset.id,
+        repoName: trimmedRepo,
+        isPrivate: isPrivateRepo,
+      });
+      const safeUrl = isSafeExternalUrl(res.htmlUrl) ? res.htmlUrl : undefined;
       setExportSuccess({
-        label:
-          res.message ||
-          `${PRESETS_COPY.detailDrawer.exportSuccessPrefix} ${target === "github" ? "GitHub" : "Google Drive"}`,
-        url: res.url,
+        label: `${PRESETS_COPY.detailDrawer.exportSuccessPrefix} ${res.fullName}`,
+        url: safeUrl,
       });
     } catch (err) {
       if (err instanceof ApiError) {
+        const { code } = extractApiErrorDetails(err);
+        if (code === "GITHUB_ACCOUNT_NOT_LINKED") {
+          setExportError(PRESETS_COPY.detailDrawer.githubNotLinkedError);
+        } else if (code === "GITHUB_REPO_EXISTS") {
+          setExportError(PRESETS_COPY.detailDrawer.githubRepoExistsError);
+        } else {
+          setExportError(err.message || PRESETS_COPY.detailDrawer.exportErrorFallback);
+        }
+      } else {
+        setExportError(PRESETS_COPY.detailDrawer.exportErrorFallback);
+      }
+    } finally {
+      setExportingTarget(null);
+    }
+  };
+
+  const handleRequestDriveAuth = async () => {
+    setExportingTarget("drive-auth");
+    setExportError(null);
+    try {
+      const { authUrl } = await fetchDriveAuthUrl();
+      if (isSafeExternalUrl(authUrl)) {
+        setDriveAuthUrl(authUrl);
+        if (typeof window !== "undefined") {
+          window.open(authUrl, "_blank", "noopener,noreferrer");
+        }
+      }
+    } catch (err) {
+      if (err instanceof ApiError) {
         setExportError(err.message || PRESETS_COPY.detailDrawer.exportErrorFallback);
+      } else {
+        setExportError(PRESETS_COPY.detailDrawer.exportErrorFallback);
+      }
+    } finally {
+      setExportingTarget(null);
+    }
+  };
+
+  const handleExportDrive = async () => {
+    setExportingTarget("drive");
+    setExportSuccess(null);
+    setExportError(null);
+    try {
+      const res = await exportPresetToDrive({
+        presetId: preset.id,
+        folderName: driveFolderName.trim() || undefined,
+        googleDriveAccessToken: driveAccessToken.trim() || undefined,
+      });
+      const safeUrl = isSafeExternalUrl(res.folderUrl) ? res.folderUrl : undefined;
+      setExportSuccess({
+        label: `${PRESETS_COPY.detailDrawer.exportSuccessPrefix} ${res.folderName}`,
+        url: safeUrl,
+      });
+    } catch (err) {
+      if (err instanceof ApiError) {
+        const { code, authUrl } = extractApiErrorDetails(err);
+        if (code === "GOOGLE_DRIVE_AUTH_REQUIRED") {
+          if (authUrl && isSafeExternalUrl(authUrl)) {
+            setDriveAuthUrl(authUrl);
+          }
+          setExportError(PRESETS_COPY.detailDrawer.driveAuthRequiredError);
+        } else {
+          setExportError(err.message || PRESETS_COPY.detailDrawer.exportErrorFallback);
+        }
       } else {
         setExportError(PRESETS_COPY.detailDrawer.exportErrorFallback);
       }
@@ -183,57 +317,141 @@ export default function PresetDetailDrawer({
             <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
               {PRESETS_COPY.detailDrawer.exportDescription}
             </p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={exportingTarget !== null}
-                onClick={() => void handleExport("github")}
-                className="min-h-11 gap-1.5 text-xs"
-              >
-                {exportingTarget === "github" ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <GitBranch className="h-3.5 w-3.5" />
-                )}
-                <span>
-                  {exportingTarget === "github"
-                    ? PRESETS_COPY.detailDrawer.exportingLabel
-                    : PRESETS_COPY.detailDrawer.exportGithubLabel}
-                </span>
-              </Button>
+            <div className="mt-4 space-y-4">
+              <div className="space-y-2 rounded-lg border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-950">
+                <label
+                  htmlFor="export-github-repo"
+                  className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                >
+                  {PRESETS_COPY.detailDrawer.githubRepoLabel}
+                </label>
+                <input
+                  id="export-github-repo"
+                  type="text"
+                  value={repoName}
+                  onChange={(e) => setRepoName(e.target.value)}
+                  placeholder={PRESETS_COPY.detailDrawer.githubRepoPlaceholder}
+                  className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 font-mono text-xs text-zinc-900 focus:border-zinc-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <label className="inline-flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
+                    <input
+                      type="checkbox"
+                      checked={isPrivateRepo}
+                      onChange={(e) => setIsPrivateRepo(e.target.checked)}
+                      className="h-4 w-4 rounded border-zinc-300 dark:border-zinc-700"
+                    />
+                    <span>{PRESETS_COPY.detailDrawer.githubPrivateLabel}</span>
+                  </label>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={exportingTarget !== null}
+                    onClick={() => void handleExportGithub()}
+                    className="min-h-11 gap-1.5 text-xs"
+                  >
+                    {exportingTarget === "github" ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <GitBranch className="h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      {exportingTarget === "github"
+                        ? PRESETS_COPY.detailDrawer.exportingLabel
+                        : PRESETS_COPY.detailDrawer.exportGithubLabel}
+                    </span>
+                  </Button>
+                </div>
+              </div>
 
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={exportingTarget !== null}
-                onClick={() => void handleExport("drive")}
-                className="min-h-11 gap-1.5 text-xs"
-              >
-                {exportingTarget === "drive" ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <CloudUpload className="h-3.5 w-3.5" />
-                )}
-                <span>
-                  {exportingTarget === "drive"
-                    ? PRESETS_COPY.detailDrawer.exportingLabel
-                    : PRESETS_COPY.detailDrawer.exportDriveLabel}
-                </span>
-              </Button>
-
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={handleDownloadEnv}
-                className="min-h-11 gap-1.5 text-xs"
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span>{PRESETS_COPY.detailDrawer.downloadEnvLabel}</span>
-              </Button>
+              <div className="space-y-2 rounded-lg border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-950">
+                <label
+                  htmlFor="export-drive-folder"
+                  className="block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                >
+                  {PRESETS_COPY.detailDrawer.driveFolderLabel}
+                </label>
+                <input
+                  id="export-drive-folder"
+                  type="text"
+                  value={driveFolderName}
+                  onChange={(e) => setDriveFolderName(e.target.value)}
+                  className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-xs text-zinc-900 focus:border-zinc-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                />
+                <label
+                  htmlFor="export-drive-token"
+                  className="block pt-1 text-xs font-medium text-zinc-700 dark:text-zinc-300"
+                >
+                  {PRESETS_COPY.detailDrawer.driveTokenLabel}
+                </label>
+                <input
+                  id="export-drive-token"
+                  type="password"
+                  autoComplete="off"
+                  value={driveAccessToken}
+                  onChange={(e) => setDriveAccessToken(e.target.value)}
+                  placeholder={PRESETS_COPY.detailDrawer.driveTokenPlaceholder}
+                  className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 font-mono text-xs text-zinc-900 focus:border-zinc-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                />
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={exportingTarget !== null}
+                    onClick={() => void handleRequestDriveAuth()}
+                    className="min-h-11 gap-1.5 text-xs"
+                  >
+                    {exportingTarget === "drive-auth" ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <KeyRound className="h-3.5 w-3.5" />
+                    )}
+                    <span>{PRESETS_COPY.detailDrawer.driveAuthButtonLabel}</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={exportingTarget !== null}
+                    onClick={() => void handleExportDrive()}
+                    className="min-h-11 gap-1.5 text-xs"
+                  >
+                    {exportingTarget === "drive" ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <CloudUpload className="h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      {exportingTarget === "drive"
+                        ? PRESETS_COPY.detailDrawer.exportingLabel
+                        : PRESETS_COPY.detailDrawer.exportDriveLabel}
+                    </span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={handleDownloadEnv}
+                    className="min-h-11 gap-1.5 text-xs"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>{PRESETS_COPY.detailDrawer.downloadEnvLabel}</span>
+                  </Button>
+                </div>
+                {driveAuthUrl ? (
+                  <a
+                    href={driveAuthUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 pt-1 text-xs font-medium text-zinc-700 underline dark:text-zinc-300"
+                  >
+                    <span>{PRESETS_COPY.detailDrawer.driveOpenAuthLinkLabel}</span>
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                ) : null}
+              </div>
             </div>
 
             {exportSuccess ? (
@@ -249,7 +467,7 @@ export default function PresetDetailDrawer({
                     rel="noopener noreferrer"
                     className="inline-flex shrink-0 items-center gap-1 font-medium underline"
                   >
-                    <span>Mở</span>
+                    <span>{PRESETS_COPY.detailDrawer.openExportedLinkLabel}</span>
                     <ExternalLink className="h-3 w-3" />
                   </a>
                 ) : null}

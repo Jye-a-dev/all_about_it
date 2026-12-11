@@ -384,6 +384,23 @@ export const PRESETS_COPY = {
     exportSuccessPrefix: "Đã xuất thành công:",
     exportErrorFallback:
       "Không thể xuất cấu hình. Vui lòng kiểm tra quyền kết nối OAuth hoặc thử lại sau.",
+    githubRepoLabel: "Tên Repository GitHub",
+    githubRepoPlaceholder: "vd: my-allaboutit-stack",
+    githubRepoInvalidError:
+      "Tên repository chỉ gồm chữ cái, số, '.', '_' hoặc '-' (1–100 ký tự).",
+    githubPrivateLabel: "Tạo kho lưu trữ riêng tư (Private)",
+    githubNotLinkedError:
+      "Tài khoản chưa liên kết GitHub OAuth. Vui lòng đăng nhập lại bằng GitHub để cấp quyền tạo repository.",
+    githubRepoExistsError:
+      "Tên repository này đã tồn tại trên GitHub của bạn. Hãy chọn tên khác.",
+    driveAuthButtonLabel: "Cấp quyền Google Drive (drive.file)",
+    driveTokenLabel: "Google Drive Token (chỉ phạm vi drive.file, không lưu localStorage)",
+    driveTokenPlaceholder: "Dán token OAuth2 drive.file tại đây...",
+    driveFolderLabel: "Tên thư mục Drive (tùy chọn)",
+    driveAuthRequiredError:
+      "Cần cấp quyền Google Drive phạm vi tối thiểu (drive.file) trước khi xuất.",
+    driveOpenAuthLinkLabel: "Mở trang cấp quyền Google Drive",
+    openExportedLinkLabel: "Mở kết quả",
   },
   editModal: {
     title: "Chỉnh sửa Preset",

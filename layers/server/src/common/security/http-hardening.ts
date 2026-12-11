@@ -14,7 +14,13 @@ import { SecureValidationPipe } from './secure-validation.pipe.js';
 
 export const BODY_SIZE_LIMIT = '1mb';
 export const CORS_ALLOWED_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as const;
-export const CORS_ALLOWED_HEADERS = ['Content-Type', 'Authorization', 'X-Request-Id'] as const;
+export const CORS_ALLOWED_HEADERS = [
+  'Content-Type',
+  'Authorization',
+  'X-Request-Id',
+  'X-Requested-With',
+  'X-CSRF-Token',
+] as const;
 export const CORS_EXPOSED_HEADERS = ['X-Request-Id', 'Retry-After'] as const;
 
 export interface HttpHardeningOptions {

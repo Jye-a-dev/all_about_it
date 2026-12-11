@@ -11,6 +11,7 @@ import { JwtAuthGuard } from './auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from './auth/guards/roles.guard.js';
 import { CalculatorModule } from './calculator/calculator.module.js';
 import { CmsModule } from './cms/cms.module.js';
+import { ExportModule } from './export/export.module.js';
 import { buildPinoHttpOptions } from './common/observability/observability.config.js';
 import { AppThrottlerGuard } from './common/throttler/app-throttler.guard.js';
 import { RedisThrottlerStorage } from './common/throttler/redis-throttler.storage.js';
@@ -77,6 +78,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     CalculatorModule,
     StacksModule,
     PresetsModule,
+    ExportModule,
     HealthModule,
     SkillsModule,
   ],

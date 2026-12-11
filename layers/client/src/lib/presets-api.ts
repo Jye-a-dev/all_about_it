@@ -58,28 +58,70 @@ export async function deletePreset(id: string): Promise<PresetRecord> {
   return response.data;
 }
 
-export interface PresetExportResult {
-  provider: "github" | "drive";
-  url?: string;
-  message?: string;
+export interface ExportGithubRequest {
+  presetId: string;
+  repoName: string;
+  description?: string;
+  isPrivate?: boolean;
+}
+
+export interface GithubExportResult {
+  provider: "github";
+  repoName: string;
+  fullName: string;
+  htmlUrl: string;
+  isPrivate: boolean;
+  filesExported: string[];
+  exportedAt: string;
+}
+
+export interface DriveAuthUrlResult {
+  authUrl: string;
+  scope: string;
+  expiresInSeconds: number;
+}
+
+export interface ExportDriveRequest {
+  presetId: string;
+  folderName?: string;
+  googleDriveAccessToken?: string;
+}
+
+export interface DriveExportResult {
+  provider: "google_drive";
+  folderId: string;
+  folderName: string;
+  folderUrl: string;
+  filesExported: string[];
+  exportedAt: string;
 }
 
 export async function exportPresetToGitHub(
-  presetId: string
-): Promise<PresetExportResult> {
-  const response = await apiFetch<PresetExportResult>("/api/v1/export/github", {
+  payload: ExportGithubRequest
+): Promise<GithubExportResult> {
+  const response = await apiFetch<GithubExportResult>("/api/v1/export/github", {
     method: "POST",
-    body: JSON.stringify({ presetId }),
+    body: JSON.stringify(payload),
   });
   return response.data;
 }
 
+export async function fetchDriveAuthUrl(): Promise<DriveAuthUrlResult> {
+  const response = await apiFetch<DriveAuthUrlResult>(
+    "/api/v1/export/drive/auth-url",
+    {
+      method: "GET",
+    }
+  );
+  return response.data;
+}
+
 export async function exportPresetToDrive(
-  presetId: string
-): Promise<PresetExportResult> {
-  const response = await apiFetch<PresetExportResult>("/api/v1/export/drive", {
+  payload: ExportDriveRequest
+): Promise<DriveExportResult> {
+  const response = await apiFetch<DriveExportResult>("/api/v1/export/drive", {
     method: "POST",
-    body: JSON.stringify({ presetId }),
+    body: JSON.stringify(payload),
   });
   return response.data;
 }

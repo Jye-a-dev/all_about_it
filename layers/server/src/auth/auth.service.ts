@@ -937,6 +937,28 @@ export class AuthService {
     return (await response.json()) as T;
   }
 
+  async getDecryptedGithubAccessToken(
+    userId: string,
+  ): Promise<{ username: string; accessToken: string | null }> {
+    const user = await this.prismaService.user.findUnique({
+      where: { id: userId },
+    });
+
+    if (!user || !user.githubAccessTokenEncrypted) {
+      return { username: user?.username ?? '', accessToken: null };
+    }
+
+    try {
+      const decrypted = this.tokenCryptoService.decrypt(user.githubAccessTokenEncrypted).trim();
+      return {
+        username: user.username,
+        accessToken: decrypted.length > 0 ? decrypted : null,
+      };
+    } catch {
+      return { username: user.username, accessToken: null };
+    }
+  }
+
   private requireGitHubClientId(): string {
     const clientId = this.configService.get('GITHUB_CLIENT_ID', { infer: true });
     if (!clientId || clientId.trim().length === 0) {
