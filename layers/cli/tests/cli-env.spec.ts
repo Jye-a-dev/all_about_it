@@ -23,8 +23,9 @@ describe('resolveCliConfig', () => {
     }
   });
 
-  it('defaults to http://localhost when flag and env are absent', () => {
+  it('defaults to http://localhost:3000 when flag and env are absent', () => {
     const cfg = resolveCliConfig({ skipDotenv: true });
+    expect(cfg.apiUrl).toBe('http://localhost:3000');
     expect(cfg.apiUrl).toBe(DEFAULT_API_URL);
   });
 

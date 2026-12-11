@@ -3,7 +3,7 @@ import path from 'node:path';
 import dotenv from 'dotenv';
 import { z } from 'zod';
 
-export const DEFAULT_API_URL = 'http://localhost';
+export const DEFAULT_API_URL = 'http://localhost:3000';
 
 const httpUrlSchema = z
   .string()
@@ -44,7 +44,7 @@ function ensureDotenvLoaded(): void {
  * Resolves CLI runtime configuration with strict precedence:
  * 1. CLI flag (`--api-url`)
  * 2. Environment variable (`ALLABOUTIT_API_URL`)
- * 3. Default Caddy Edge Gateway (`http://localhost`)
+ * 3. Default local Core API (`http://localhost:3000`)
  */
 export function resolveCliConfig(flags: CliConfigFlags = {}): CliConfig {
   if (!flags.skipDotenv) {

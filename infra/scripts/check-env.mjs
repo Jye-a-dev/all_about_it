@@ -59,6 +59,10 @@ function validateLayer(layerName, envPath, examplePath, contract) {
     return { errors, rows };
   }
   if (!fs.existsSync(envPath)) {
+    if (layerName === 'cli') {
+      rows.push({ key: '(env file)', status: 'OPTIONAL-ABSENT (.env.example verified)' });
+      return { errors, rows };
+    }
     errors.push(`Missing env file: ${path.relative(REPO_ROOT, envPath)}`);
     return { errors, rows };
   }
