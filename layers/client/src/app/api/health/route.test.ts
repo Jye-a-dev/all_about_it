@@ -6,6 +6,7 @@ import { GET } from "./route";
 
 describe("Client Observability (Health, Middleware & Structured Logger)", () => {
   afterEach(() => {
+    vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
 
@@ -34,6 +35,7 @@ describe("Client Observability (Health, Middleware & Structured Logger)", () => 
   });
 
   it("GET /api/health?deep=1 returns 503 degraded when upstream server is unreachable", async () => {
+    vi.stubEnv("SERVER_INTERNAL_URL", "http://server:3000");
     vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new Error("ECONNREFUSED"));
 

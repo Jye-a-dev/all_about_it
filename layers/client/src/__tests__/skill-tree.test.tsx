@@ -1,107 +1,89 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import SkillTreePage from "@/app/(portal)/learn/skill-tree/page";
+import LanguageDetailPage from "@/app/(portal)/programing_language/[language]/page";
+import ProgramingLanguagePage from "@/app/(portal)/programing_language/page";
 import type {
   PaginatedStacksResult,
   SkillNodeDetail,
   SkillTreeResponse,
-  UpdateSkillProgressResponse,
 } from "@/types/skills";
-
-const mockLoginWithGitHub = vi.fn();
-let mockAuthState: {
-  role: "GUEST" | "MEMBER";
-  isAuthenticated: boolean;
-  loginWithGitHub: typeof mockLoginWithGitHub;
-  openAuthModal: typeof mockLoginWithGitHub;
-} = {
-  role: "GUEST",
-  isAuthenticated: false,
-  loginWithGitHub: mockLoginWithGitHub,
-  openAuthModal: mockLoginWithGitHub,
-};
-
-vi.mock("@/providers/auth-provider", () => ({
-  useAuth: () => mockAuthState,
-}));
 
 const mockFetchSkillTree = vi.fn<() => Promise<SkillTreeResponse>>();
 const mockFetchSkillNodeDetail = vi.fn<(id: string) => Promise<SkillNodeDetail>>();
-const mockUpdateSkillProgress = vi.fn<
-  (nodeId: string, completed: boolean) => Promise<UpdateSkillProgressResponse>
->();
 const mockFetchTechStacks = vi.fn<() => Promise<PaginatedStacksResult>>();
+
+vi.mock("next/navigation", () => ({
+  useParams: () => ({ language: "python" }),
+}));
+
+vi.mock("@/providers/auth-provider", () => ({
+  useAuth: () => ({
+    user: null,
+    role: "GUEST",
+    isAuthenticated: false,
+    isLoading: false,
+  }),
+}));
 
 vi.mock("@/lib/skills-api", () => ({
   fetchSkillTree: () => mockFetchSkillTree(),
   fetchSkillNodeDetail: (id: string) => mockFetchSkillNodeDetail(id),
-  updateSkillProgress: (nodeId: string, completed: boolean) =>
-    mockUpdateSkillProgress(nodeId, completed),
   fetchTechStacks: () => mockFetchTechStacks(),
 }));
 
 const SAMPLE_TREE: SkillTreeResponse = {
   summary: {
-    totalNodes: 3,
+    totalNodes: 2,
     completedNodes: 0,
     progressPercent: 0,
   },
   tracks: [
     {
-      track: "Knowledge",
+      track: "Programming_Language",
       totalNodes: 2,
       completedNodes: 0,
       progressPercent: 0,
       nodes: [
         {
-          id: "node-arch-1",
-          slug: "clean-architecture",
-          pillar: "Knowledge",
-          category: "Architecture",
-          title: "Clean Architecture",
-          byColor: "Blue",
-          sourcePath: "Knowledge/Architecture/clean.md",
-          parentId: null,
-          sortOrder: 1,
-          completed: false,
-          updatedAt: null,
-          children: [
-            {
-              id: "node-arch-2",
-              slug: "hexagonal-ports",
-              pillar: "Knowledge",
-              category: "Architecture",
-              title: "Hexagonal Ports & Adapters",
-              byColor: "Blue",
-              sourcePath: "Knowledge/Architecture/hexagonal.md",
-              parentId: "node-arch-1",
-              sortOrder: 2,
-              completed: false,
-              updatedAt: null,
-              children: [],
-            },
-          ],
-        },
-      ],
-    },
-    {
-      track: "Programming_Language",
-      totalNodes: 1,
-      completedNodes: 0,
-      progressPercent: 0,
-      nodes: [
-        {
-          id: "node-ts-1",
-          slug: "typescript-strict",
+          id: "node-py-1",
+          slug: "programming-language-python-starter-bien-01",
           pillar: "Programming_Language",
-          category: "TypeScript",
-          title: "TypeScript Strict Mode",
-          byColor: "Emerald",
-          sourcePath: "Programming_Language/TypeScript/strict.md",
+          category: "Python",
+          title: "Biến và phép gán",
+          byColor: null,
+          sourcePath:
+            "Programming_Language/Python/AllAboutPython/Starter/Biến & Kiểu dữ liệu/01-bien",
           parentId: null,
           sortOrder: 1,
           completed: false,
           updatedAt: null,
+          level: "Starter",
+          topic: "Biến & Kiểu dữ liệu",
+          summary: "Hiểu cách khai báo biến trong Python",
+          practiceNote: "Thử gán int, float, str",
+          referenceUrl: "https://github.com/example/python-vars",
+          orderIndex: 1,
+          children: [],
+        },
+        {
+          id: "node-py-2",
+          slug: "programming-language-python-starter-chuoi-02",
+          pillar: "Programming_Language",
+          category: "Python",
+          title: "Xử lý f-string",
+          byColor: null,
+          sourcePath:
+            "Programming_Language/Python/AllAboutPython/Starter/Xử lý Chuỗi/02-f-string",
+          parentId: null,
+          sortOrder: 2,
+          completed: false,
+          updatedAt: null,
+          level: "Starter",
+          topic: "Xử lý Chuỗi",
+          summary: "Format chuỗi với f-string",
+          practiceNote: null,
+          referenceUrl: null,
+          orderIndex: 2,
           children: [],
         },
       ],
@@ -110,49 +92,33 @@ const SAMPLE_TREE: SkillTreeResponse = {
 };
 
 const SAMPLE_DETAIL: SkillNodeDetail = {
-  id: "node-ts-1",
-  slug: "typescript-strict",
+  id: "node-py-1",
+  slug: "programming-language-python-starter-bien-01",
   pillar: "Programming_Language",
-  category: "TypeScript",
-  title: "TypeScript Strict Mode",
-  byColor: "Emerald",
-  sourcePath: "Programming_Language/TypeScript/strict.md",
-  contentMd:
-    "# TypeScript Strict\n\nBật `strict: true` để kiểm tra kiểu an toàn.\n\n```ts\nconst port: number = 3000;\n```",
+  category: "Python",
+  title: "Biến và phép gán",
+  byColor: null,
+  sourcePath:
+    "Programming_Language/Python/AllAboutPython/Starter/Biến & Kiểu dữ liệu/01-bien",
+  contentMd: "## Mục tiêu bài học\nHiểu cách khai báo biến trong Python",
   parentId: null,
   sortOrder: 1,
+  level: "Starter",
+  topic: "Biến & Kiểu dữ liệu",
+  summary: "Hiểu cách khai báo biến trong Python",
+  practiceNote: "Thử gán int, float, str",
+  referenceUrl: "https://github.com/example/python-vars",
+  orderIndex: 1,
 };
 
 const SAMPLE_STACKS: PaginatedStacksResult = {
-  items: [
-    {
-      id: "stack-next",
-      slug: "next-template",
-      layer: "client",
-      name: "Next.js Template",
-      language: "TypeScript",
-      repoUrl: "https://github.com/allaboutit/next_template",
-      defaultPort: 5000,
-      byColor: "Emerald",
-      archType: "SSR",
-      scaleTags: ["Solo", "ĐATN"],
-      ratingScore: 95,
-      status: "APPROVED",
-      isActive: true,
-    },
-  ],
-  meta: { page: 1, limit: 100, total: 1, totalPages: 1 },
+  items: [],
+  meta: { page: 1, limit: 100, total: 0, totalPages: 1 },
 };
 
-describe("SCR-02 Skill Tree Page (/learn/skill-tree)", () => {
+describe("Programing Language Page (/programing_language)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockAuthState = {
-      role: "GUEST",
-      isAuthenticated: false,
-      loginWithGitHub: mockLoginWithGitHub,
-      openAuthModal: mockLoginWithGitHub,
-    };
     mockFetchSkillNodeDetail.mockResolvedValue(SAMPLE_DETAIL);
     mockFetchTechStacks.mockResolvedValue(SAMPLE_STACKS);
   });
@@ -165,8 +131,10 @@ describe("SCR-02 Skill Tree Page (/learn/skill-tree)", () => {
       })
     );
 
-    const { unmount } = render(<SkillTreePage />);
-    expect(screen.getByLabelText("Đang tải Skill Tree")).toBeInTheDocument();
+    const { unmount } = render(<ProgramingLanguagePage />);
+    expect(
+      screen.getByLabelText("Đang tải cẩm nang ngôn ngữ lập trình")
+    ).toBeInTheDocument();
 
     resolveTree({
       summary: { totalNodes: 0, completedNodes: 0, progressPercent: 0 },
@@ -174,150 +142,74 @@ describe("SCR-02 Skill Tree Page (/learn/skill-tree)", () => {
     });
 
     await waitFor(() => {
-      expect(
-        screen.getByText("Chưa có dữ liệu Skill Tree trong hệ thống")
-      ).toBeInTheDocument();
+      expect(screen.getAllByText("Đang cập nhật").length).toBeGreaterThan(0);
     });
     unmount();
 
     mockFetchSkillTree.mockRejectedValueOnce(new Error("Network error"));
     mockFetchSkillTree.mockResolvedValueOnce(SAMPLE_TREE);
 
-    render(<SkillTreePage />);
-    await waitFor(() => {
-      expect(screen.getByText("Không thể tải cây kỹ năng")).toBeInTheDocument();
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: /Retry/i }));
-    await waitFor(() => {
-      expect(screen.getByText("Clean Architecture")).toBeInTheDocument();
-      expect(screen.getByText("Hexagonal Ports & Adapters")).toBeInTheDocument();
-    });
-  });
-
-  it("filters by pillar, byColor, and search query", async () => {
-    mockFetchSkillTree.mockResolvedValue(SAMPLE_TREE);
-    render(<SkillTreePage />);
-
-    await waitFor(() => {
-      expect(screen.getByText("Clean Architecture")).toBeInTheDocument();
-      expect(screen.getByText("TypeScript Strict Mode")).toBeInTheDocument();
-    });
-
-    fireEvent.click(
-      screen.getByRole("tab", { name: /Programming Language/i })
-    );
-    expect(screen.queryByText("Clean Architecture")).not.toBeInTheDocument();
-    expect(screen.getByText("TypeScript Strict Mode")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("tab", { name: /Tất cả/i }));
-    expect(screen.getByText("Clean Architecture")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: /Lọc màu Blue/i }));
-    expect(screen.getByText("Clean Architecture")).toBeInTheDocument();
-    expect(screen.queryByText("TypeScript Strict Mode")).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: /Xóa lọc màu/i }));
-    fireEvent.change(screen.getByLabelText("Tìm kiếm kỹ năng"), {
-      target: { value: "Hexagonal" },
-    });
-
+    render(<ProgramingLanguagePage />);
     await waitFor(() => {
       expect(
-        screen.getByText("Hexagonal Ports & Adapters")
+        screen.getByText("Không thể tải cây tri thức")
       ).toBeInTheDocument();
-      expect(
-        screen.queryByText("TypeScript Strict Mode")
-      ).not.toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Thử lại/i }));
+    await waitFor(() => {
+      expect(screen.getByText("Python")).toBeInTheDocument();
     });
   });
 
-  it("opens Slide-over Drawer on node click, renders Markdown and related Tech Stacks", async () => {
+  it("renders separate language page without personalization UI", async () => {
     mockFetchSkillTree.mockResolvedValue(SAMPLE_TREE);
-    render(<SkillTreePage />);
+    render(<LanguageDetailPage />);
 
     await waitFor(() => {
-      expect(screen.getByText("TypeScript Strict Mode")).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Python" })).toBeInTheDocument();
+      expect(screen.getAllByText("Starter").length).toBeGreaterThan(0);
+      expect(screen.getByText("Biến & Kiểu dữ liệu")).toBeInTheDocument();
+      expect(screen.getByText("Biến và phép gán")).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByText("TypeScript Strict Mode"));
+    expect(
+      screen.queryByText(/Tiến độ tự học của bạn/i)
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/Đánh dấu/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/skills:progress/i)).not.toBeInTheDocument();
+  });
+
+  it("opens lesson detail drawer with breadcrumb, goal, practice note, and GitHub link", async () => {
+    mockFetchSkillTree.mockResolvedValue(SAMPLE_TREE);
+    render(<LanguageDetailPage />);
 
     await waitFor(() => {
-      expect(mockFetchSkillNodeDetail).toHaveBeenCalledWith("typescript-strict");
-      expect(screen.getByRole("dialog")).toBeInTheDocument();
-      expect(screen.getByText("TypeScript Strict")).toBeInTheDocument();
-      expect(screen.getByText("Next.js Template")).toBeInTheDocument();
+      expect(screen.getByText("Biến và phép gán")).toBeInTheDocument();
     });
 
-    const calcLink = screen.getByRole("link", { name: /Mở Calculator/i });
-    expect(calcLink).toHaveAttribute(
-      "href",
-      "/calculator?stack=next-template"
+    const detailButtons = screen.getAllByRole("button", { name: "Chi tiết" });
+    fireEvent.click(detailButtons[0]!);
+
+    await waitFor(
+      () => {
+        expect(mockFetchSkillNodeDetail).toHaveBeenCalledWith(
+          "programming-language-python-starter-bien-01"
+        );
+        expect(screen.getByRole("dialog")).toBeInTheDocument();
+        expect(screen.getByText("Mục tiêu bài học")).toBeInTheDocument();
+        expect(screen.getByText("Gợi ý thực hành")).toBeInTheDocument();
+        expect(screen.getByText("Thử gán int, float, str")).toBeInTheDocument();
+        expect(
+          screen.getByRole("link", { name: /Mở mã nguồn trên GitHub/i })
+        ).toHaveAttribute("href", "https://github.com/example/python-vars");
+      },
+      { timeout: 4000 }
     );
 
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    });
-  });
-
-  it("prevents GUEST from calling PUT /api/v1/skills/progress and prompts GitHub login", async () => {
-    mockFetchSkillTree.mockResolvedValue(SAMPLE_TREE);
-    render(<SkillTreePage />);
-
-    await waitFor(() => {
-      expect(screen.getByText("Clean Architecture")).toBeInTheDocument();
-    });
-
-    const guestBtn = screen.getByRole("button", {
-      name: /Đăng nhập để đánh dấu Clean Architecture/i,
-    });
-    fireEvent.click(guestBtn);
-
-    expect(mockLoginWithGitHub).toHaveBeenCalledTimes(1);
-    expect(mockUpdateSkillProgress).not.toHaveBeenCalled();
-  });
-
-  it("supports MEMBER Optimistic UI progress toggle and rolls back on API failure", async () => {
-    mockAuthState = {
-      role: "MEMBER",
-      isAuthenticated: true,
-      loginWithGitHub: mockLoginWithGitHub,
-      openAuthModal: mockLoginWithGitHub,
-    };
-    mockFetchSkillTree.mockResolvedValue(SAMPLE_TREE);
-    mockUpdateSkillProgress.mockResolvedValueOnce({
-      nodeId: "node-arch-1",
-      completed: true,
-      updatedAt: new Date().toISOString(),
-      summary: { totalNodes: 3, completedNodes: 1, progressPercent: 33.33 },
-    });
-
-    render(<SkillTreePage />);
-
-    await waitFor(() => {
-      expect(screen.getByText("0 / 3 nodes (0%)")).toBeInTheDocument();
-    });
-
-    const markBtn = screen.getByRole("button", {
-      name: /Đánh dấu hoàn thành Clean Architecture/i,
-    });
-    fireEvent.click(markBtn);
-
-    await waitFor(() => {
-      expect(screen.getByText("1 / 3 nodes (33.33%)")).toBeInTheDocument();
-      expect(mockUpdateSkillProgress).toHaveBeenCalledWith("node-arch-1", true);
-    });
-
-    mockUpdateSkillProgress.mockRejectedValueOnce(new Error("Server 500"));
-    const unmarkBtn = screen.getByRole("button", {
-      name: /Bỏ đánh dấu hoàn thành Clean Architecture/i,
-    });
-    fireEvent.click(unmarkBtn);
-
-    await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent("Server 500");
-      expect(screen.getByText("1 / 3 nodes (33.33%)")).toBeInTheDocument();
     });
   });
 });

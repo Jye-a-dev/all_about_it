@@ -7,6 +7,36 @@ export type SyncSource = "GOOGLE_SHEETS" | "GOOGLE_DRIVE" | "GITHUB_TELEMETRY";
 export type SyncStatus = "RUNNING" | "SUCCESS" | "FAILED" | "ROLLED_BACK";
 
 export type SyncSourceScope = "all" | "sheets" | "drive";
+export type DriveFolderKey = "knowledge" | "programming_language";
+
+export interface SyncSourceTabInfo {
+  name: string;
+  index: number;
+}
+
+export interface SyncSourceDriveFileInfo {
+  id: string;
+  name: string;
+  mimeType: string;
+}
+
+export interface SyncSourceDriveFolderInfo {
+  key: DriveFolderKey;
+  id: string;
+  name: string;
+  files: SyncSourceDriveFileInfo[];
+}
+
+export interface SyncSourcesResponse {
+  spreadsheet: {
+    id: string;
+    title: string;
+    tabs: SyncSourceTabInfo[];
+  };
+  drive: {
+    folders: SyncSourceDriveFolderInfo[];
+  };
+}
 
 export interface CmsValidationErrorDetail {
   sheetTab: string;
@@ -32,6 +62,9 @@ export interface TriggerSyncRequest {
   frameworkSheetId?: string;
   knowledgeFolderId?: string;
   progLangFolderId?: string;
+  sheetTabs?: string[];
+  driveFolderKeys?: DriveFolderKey[];
+  driveFileIds?: string[];
 }
 
 export type SyncDiffEntityType = "TechStack" | "SkillNode" | "Combination";
@@ -191,8 +224,19 @@ export interface CreateTechStackRequest {
   archType?: string;
   scaleTags?: string[];
   ratingScore?: number;
+  architectureOverview?: string | null;
+  whenToUse?: string | null;
+  whenToAvoid?: string | null;
+  detailNotes?: string | null;
   status?: TemplateStatus;
   isActive?: boolean;
+}
+
+export interface UpdateStackDetailRequest {
+  architectureOverview?: string | null;
+  whenToUse?: string | null;
+  whenToAvoid?: string | null;
+  detailNotes?: string | null;
 }
 
 export type UpdateTechStackRequest = Partial<CreateTechStackRequest>;

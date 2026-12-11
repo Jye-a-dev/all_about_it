@@ -77,6 +77,25 @@ export function parseTechStackSheet(
   const typeIdx = findColumnIndex(headers, ['type', 'arch type', 'archtype']);
   const commentIdx = findColumnIndex(headers, ['comment', 'note', 'description']);
   const idIdx = findColumnIndex(headers, ['id', 'slug']);
+  const overviewIdx = findColumnIndex(headers, [
+    'tong quan',
+    'overview',
+    'architecture overview',
+    'vai tro kien truc',
+    'tong quan & vai tro kien truc',
+  ]);
+  const whenToUseIdx = findColumnIndex(headers, [
+    'khi nao nen dung',
+    'when to use',
+    'good for',
+    'nen dung',
+  ]);
+  const whenToAvoidIdx = findColumnIndex(headers, [
+    'khi nao nen tranh',
+    'when to avoid',
+    'avoid when',
+    'nen tranh',
+  ]);
 
   const layer = tabName.trim().toLowerCase();
   const defaultPort = LAYER_DEFAULT_PORTS[layer] ?? null;
@@ -104,6 +123,9 @@ export function parseTechStackSheet(
     const archType = getCell(row, typeIdx) || null;
     const comment = getCell(row, commentIdx) || null;
     const explicitId = getCell(row, idIdx) || null;
+    const architectureOverview = getCell(row, overviewIdx) || null;
+    const whenToUse = getCell(row, whenToUseIdx) || null;
+    const whenToAvoid = getCell(row, whenToAvoidIdx) || null;
 
     results.push({
       sheetTab: tabName,
@@ -119,6 +141,9 @@ export function parseTechStackSheet(
       comment,
       defaultPort,
       explicitId,
+      architectureOverview,
+      whenToUse,
+      whenToAvoid,
     });
   }
 

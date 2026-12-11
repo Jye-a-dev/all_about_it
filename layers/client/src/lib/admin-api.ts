@@ -11,9 +11,11 @@ import type {
   SyncExecutionResponse,
   SyncLogRecord,
   SyncSource,
+  SyncSourcesResponse,
   SyncStatus,
   TemplateStatus,
   TriggerSyncRequest,
+  UpdateStackDetailRequest,
   UpdateTechStackRequest,
 } from "@/types/admin";
 import type { PaginatedStacksResult, TechStackItem } from "@/types/skills";
@@ -22,6 +24,14 @@ export async function fetchAdminStats(): Promise<AdminDashboardStats> {
   const response = await apiFetch<AdminDashboardStats>("/api/v1/admin/stats", {
     method: "GET",
   });
+  return response.data;
+}
+
+export async function fetchAdminSyncSources(): Promise<SyncSourcesResponse> {
+  const response = await apiFetch<SyncSourcesResponse>(
+    "/api/v1/admin/sync/sources",
+    { method: "GET" }
+  );
   return response.data;
 }
 
@@ -73,6 +83,19 @@ export async function fetchAdminSyncLogById(
   return response.data;
 }
 
+export async function deleteAdminSyncLogs(
+  ids: string[]
+): Promise<{ deletedCount: number }> {
+  const response = await apiFetch<{ deletedCount: number }>(
+    "/api/v1/admin/sync/logs",
+    {
+      method: "DELETE",
+      body: JSON.stringify({ ids }),
+    }
+  );
+  return response.data;
+}
+
 export async function fetchAdminStacks(params?: {
   page?: number;
   limit?: number;
@@ -92,7 +115,18 @@ export async function fetchAdminStacks(params?: {
     `/api/v1/stacks${query ? `?${query}` : ""}`,
     { method: "GET" }
   );
-  return response.data;
+  const rawItems = response.data?.items ?? [];
+  const normalizedItems = rawItems.map((raw, idx) => ({
+    ...raw,
+    id:
+      raw.id && String(raw.id).trim().length > 0
+        ? raw.id
+        : raw.slug || `${raw.layer ?? "stack"}-${raw.name ?? "item"}-${idx}`,
+  }));
+  return {
+    ...response.data,
+    items: normalizedItems,
+  };
 }
 
 export async function createAdminStack(
@@ -111,6 +145,17 @@ export async function updateAdminStack(
 ): Promise<TechStackItem> {
   const response = await apiFetch<TechStackItem>(`/api/v1/stacks/${id}`, {
     method: "PUT",
+    body: JSON.stringify(payload),
+  });
+  return response.data;
+}
+
+export async function updateAdminStackDetail(
+  id: string,
+  payload: UpdateStackDetailRequest
+): Promise<TechStackItem> {
+  const response = await apiFetch<TechStackItem>(`/api/v1/stacks/${id}`, {
+    method: "PATCH",
     body: JSON.stringify(payload),
   });
   return response.data;

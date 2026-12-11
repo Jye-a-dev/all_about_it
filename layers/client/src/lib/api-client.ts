@@ -1,4 +1,11 @@
 import { env } from "@/config/env";
+import {
+  clearCsrfCookie,
+  CSRF_HEADER_NAME,
+  ensureCsrfToken,
+  MUTATING_HTTP_METHODS,
+  REQUESTED_WITH_HEADER,
+} from "@/lib/security-guard";
 import type { AuthTokenPair, AuthTokensResponse } from "@/types/auth";
 
 export interface ApiEnvelope<T> {
@@ -31,55 +38,125 @@ export class ApiError extends Error {
 
 const ACCESS_TOKEN_KEY = "allaboutit_access_token";
 const REFRESH_TOKEN_KEY = "allaboutit_refresh_token";
+const REMEMBER_EMAIL_KEY = "allaboutit_remembered_email";
 
 let memoryTokens: AuthTokenPair | null = null;
+let memoryRememberMe = true;
 let refreshLock: Promise<AuthTokenPair | null> | null = null;
 let unauthorizedHandler: (() => void) | null = null;
+let rateLimitHandler: ((retryAfter?: number) => void) | null = null;
 
 export function setUnauthorizedHandler(handler: (() => void) | null): void {
   unauthorizedHandler = handler;
 }
 
-function getBrowserStorage(): Storage | null {
-  if (
-    typeof window !== "undefined" &&
-    window.localStorage &&
-    typeof window.localStorage.getItem === "function"
-  ) {
-    return window.localStorage;
+export function setRateLimitHandler(
+  handler: ((retryAfter?: number) => void) | null
+): void {
+  rateLimitHandler = handler;
+}
+
+function getStorageByKind(kind: "local" | "session"): Storage | null {
+  if (typeof window === "undefined") return null;
+  const candidate = kind === "local" ? window.localStorage : window.sessionStorage;
+  if (candidate && typeof candidate.getItem === "function") {
+    return candidate;
   }
   return null;
 }
 
-export function getStoredTokens(): AuthTokenPair | null {
-  const storage = getBrowserStorage();
-  if (!storage) {
-    return memoryTokens;
-  }
-  const accessToken = storage.getItem(ACCESS_TOKEN_KEY);
-  const refreshToken = storage.getItem(REFRESH_TOKEN_KEY);
-  if (!accessToken || !refreshToken) {
-    return memoryTokens;
-  }
-  return { accessToken, refreshToken };
+export function getRememberedEmail(): string {
+  const local = getStorageByKind("local");
+  if (!local) return "";
+  return local.getItem(REMEMBER_EMAIL_KEY) ?? "";
 }
 
-export function setStoredTokens(tokens: AuthTokenPair): void {
+export function setRememberedEmail(email: string | null): void {
+  const local = getStorageByKind("local");
+  if (!local) return;
+  if (email && email.trim().length > 0) {
+    local.setItem(REMEMBER_EMAIL_KEY, email.trim().toLowerCase());
+  } else {
+    local.removeItem(REMEMBER_EMAIL_KEY);
+  }
+}
+
+export function getStoredRememberMePreference(): boolean {
+  const local = getStorageByKind("local");
+  const session = getStorageByKind("session");
+  if (
+    session?.getItem(ACCESS_TOKEN_KEY) &&
+    !local?.getItem(ACCESS_TOKEN_KEY)
+  ) {
+    return false;
+  }
+  if (local?.getItem(ACCESS_TOKEN_KEY)) {
+    return true;
+  }
+  return memoryRememberMe;
+}
+
+export function getStoredTokens(): AuthTokenPair | null {
+  const local = getStorageByKind("local");
+  const localAccess = local?.getItem(ACCESS_TOKEN_KEY);
+  const localRefresh = local?.getItem(REFRESH_TOKEN_KEY);
+  if (localAccess && localRefresh) {
+    return { accessToken: localAccess, refreshToken: localRefresh };
+  }
+
+  const session = getStorageByKind("session");
+  const sessionAccess = session?.getItem(ACCESS_TOKEN_KEY);
+  const sessionRefresh = session?.getItem(REFRESH_TOKEN_KEY);
+  if (sessionAccess && sessionRefresh) {
+    return { accessToken: sessionAccess, refreshToken: sessionRefresh };
+  }
+
+  return memoryTokens;
+}
+
+export function setStoredTokens(
+  tokens: AuthTokenPair,
+  rememberMe = true
+): void {
   memoryTokens = tokens;
-  const storage = getBrowserStorage();
-  if (storage) {
-    storage.setItem(ACCESS_TOKEN_KEY, tokens.accessToken);
-    storage.setItem(REFRESH_TOKEN_KEY, tokens.refreshToken);
+  memoryRememberMe = rememberMe;
+  const local = getStorageByKind("local");
+  const session = getStorageByKind("session");
+
+  if (rememberMe) {
+    if (local) {
+      local.setItem(ACCESS_TOKEN_KEY, tokens.accessToken);
+      local.setItem(REFRESH_TOKEN_KEY, tokens.refreshToken);
+    }
+    if (session) {
+      session.removeItem(ACCESS_TOKEN_KEY);
+      session.removeItem(REFRESH_TOKEN_KEY);
+    }
+  } else {
+    if (session) {
+      session.setItem(ACCESS_TOKEN_KEY, tokens.accessToken);
+      session.setItem(REFRESH_TOKEN_KEY, tokens.refreshToken);
+    }
+    if (local) {
+      local.removeItem(ACCESS_TOKEN_KEY);
+      local.removeItem(REFRESH_TOKEN_KEY);
+    }
   }
 }
 
 export function clearStoredTokens(): void {
   memoryTokens = null;
-  const storage = getBrowserStorage();
-  if (storage) {
-    storage.removeItem(ACCESS_TOKEN_KEY);
-    storage.removeItem(REFRESH_TOKEN_KEY);
+  const local = getStorageByKind("local");
+  if (local) {
+    local.removeItem(ACCESS_TOKEN_KEY);
+    local.removeItem(REFRESH_TOKEN_KEY);
   }
+  const session = getStorageByKind("session");
+  if (session) {
+    session.removeItem(ACCESS_TOKEN_KEY);
+    session.removeItem(REFRESH_TOKEN_KEY);
+  }
+  clearCsrfCookie();
 }
 
 function resolveApiPath(path: string): string {
@@ -147,9 +224,14 @@ async function performRefresh(): Promise<AuthTokenPair | null> {
     }
 
     try {
+      const csrfToken = ensureCsrfToken();
       const response = await fetch(resolveApiPath("/api/v1/auth/refresh"), {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          [REQUESTED_WITH_HEADER]: "XMLHttpRequest",
+          [CSRF_HEADER_NAME]: csrfToken,
+        },
         body: JSON.stringify({ refreshToken: tokens.refreshToken }),
         credentials: "include",
       });
@@ -171,7 +253,7 @@ async function performRefresh(): Promise<AuthTokenPair | null> {
         accessToken: payload.data.accessToken,
         refreshToken: payload.data.refreshToken,
       };
-      setStoredTokens(nextPair);
+      setStoredTokens(nextPair, getStoredRememberMePreference());
       return nextPair;
     } catch {
       clearStoredTokens();
@@ -189,9 +271,18 @@ async function executeFetch<T>(
   options: RequestInit,
   canRetry: boolean
 ): Promise<ApiEnvelope<T>> {
+  const method = (options.method ?? "GET").toUpperCase();
   const headers = new Headers(options.headers);
   if (!headers.has("Content-Type") && !(options.body instanceof FormData)) {
     headers.set("Content-Type", "application/json");
+  }
+  if (MUTATING_HTTP_METHODS.has(method)) {
+    if (!headers.has(REQUESTED_WITH_HEADER)) {
+      headers.set(REQUESTED_WITH_HEADER, "XMLHttpRequest");
+    }
+    if (!headers.has(CSRF_HEADER_NAME)) {
+      headers.set(CSRF_HEADER_NAME, ensureCsrfToken());
+    }
   }
 
   const stored = getStoredTokens();
@@ -244,6 +335,7 @@ async function executeFetch<T>(
           retryAfter = parsed;
         }
       }
+      rateLimitHandler?.(retryAfter);
     }
     throw new ApiError(message, response.status, payload, retryAfter);
   }

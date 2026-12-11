@@ -1,10 +1,46 @@
 export type DrivePillar = 'Knowledge' | 'Programming_Language';
+export type DriveFolderKey = 'knowledge' | 'programming_language';
 export type SyncSourceScope = 'all' | 'sheets' | 'drive';
 
 export interface CmsSourceOverrides {
   frameworkSheetId?: string;
   knowledgeFolderId?: string;
   progLangFolderId?: string;
+}
+
+export interface CmsSyncScopeFilter {
+  sheetTabs?: string[];
+  driveFolderKeys?: DriveFolderKey[];
+  driveFileIds?: string[];
+}
+
+export interface SyncSourceTabInfo {
+  name: string;
+  index: number;
+}
+
+export interface SyncSourceDriveFileInfo {
+  id: string;
+  name: string;
+  mimeType: string;
+}
+
+export interface SyncSourceDriveFolderInfo {
+  key: DriveFolderKey;
+  id: string;
+  name: string;
+  files: SyncSourceDriveFileInfo[];
+}
+
+export interface SyncSourcesResponse {
+  spreadsheet: {
+    id: string;
+    title: string;
+    tabs: SyncSourceTabInfo[];
+  };
+  drive: {
+    folders: SyncSourceDriveFolderInfo[];
+  };
 }
 
 export interface DriveSyncStats {
@@ -31,6 +67,9 @@ export interface ParsedTechStackRow {
   comment: string | null;
   defaultPort: number | null;
   explicitId: string | null;
+  architectureOverview?: string | null;
+  whenToUse?: string | null;
+  whenToAvoid?: string | null;
 }
 
 export interface ParsedCombinationRow {
@@ -86,6 +125,12 @@ export interface ParsedDriveSkillNode {
   contentHash?: string;
   byColor: string | null;
   sortOrder: number;
+  level?: string | null;
+  topic?: string | null;
+  summary?: string | null;
+  practiceNote?: string | null;
+  referenceUrl?: string | null;
+  orderIndex?: number | null;
 }
 
 export interface RawCmsExtraction {
@@ -121,6 +166,9 @@ export interface ValidatedTechStack {
   scaleTags: string[];
   ratingScore: number;
   comment: string | null;
+  architectureOverview?: string | null;
+  whenToUse?: string | null;
+  whenToAvoid?: string | null;
 }
 
 export interface ValidatedCombination {
@@ -145,6 +193,12 @@ export interface ValidatedSkillNode {
   contentMd: string;
   contentHash?: string;
   sortOrder: number;
+  level?: string | null;
+  topic?: string | null;
+  summary?: string | null;
+  practiceNote?: string | null;
+  referenceUrl?: string | null;
+  orderIndex?: number | null;
 }
 
 export interface ValidatedRegistryPayload {

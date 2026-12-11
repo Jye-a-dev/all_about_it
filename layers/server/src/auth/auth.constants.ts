@@ -1,6 +1,9 @@
 export const AUTH_OAUTH_STATE_PREFIX = 'auth:oauth:state:';
 export const AUTH_OAUTH_STATE_TTL_SECONDS = 300;
 export const AUTH_BLACKLIST_PREFIX = 'auth:blacklist:';
+export const AUTH_REFRESH_USED_PREFIX = 'auth:refresh:used:';
+export const AUTH_USER_REVOKED_BEFORE_PREFIX = 'auth:user:revoked_before:';
+export const AUTH_REFRESH_MAX_TTL_SECONDS = 30 * 24 * 60 * 60;
 export const GITHUB_OAUTH_SCOPE = 'read:user user:email';
 export const GOOGLE_OAUTH_SCOPE = 'openid email profile';
 

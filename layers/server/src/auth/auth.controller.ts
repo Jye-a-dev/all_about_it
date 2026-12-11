@@ -64,6 +64,7 @@ export class AuthController {
   ) {}
 
   @Public()
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @Get('github')
   @ApiOperation({ summary: 'Redirect to GitHub OAuth authorization URL (Web Portal)' })
   @ApiResponse({ status: 302, description: 'Redirects to GitHub OAuth consent screen' })
@@ -71,7 +72,10 @@ export class AuthController {
     @Query() query: OAuthRedirectQueryDto,
     @Res() res: Response,
   ): Promise<void> {
-    const url = await this.authService.createGitHubAuthorizeUrl(query.redirect);
+    const url = await this.authService.createGitHubAuthorizeUrl(
+      query.redirect,
+      query.rememberMe ?? true,
+    );
     res.redirect(302, url);
   }
 
@@ -93,6 +97,7 @@ export class AuthController {
   }
 
   @Public()
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @Get('google')
   @ApiOperation({ summary: 'Redirect to Google OAuth authorization URL (Web Portal)' })
   @ApiResponse({ status: 302, description: 'Redirects to Google OAuth consent screen' })
@@ -100,7 +105,10 @@ export class AuthController {
     @Query() query: OAuthRedirectQueryDto,
     @Res() res: Response,
   ): Promise<void> {
-    const url = await this.authService.createGoogleAuthorizeUrl(query.redirect);
+    const url = await this.authService.createGoogleAuthorizeUrl(
+      query.redirect,
+      query.rememberMe ?? true,
+    );
     res.redirect(302, url);
   }
 
@@ -122,7 +130,7 @@ export class AuthController {
   }
 
   @Public()
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
   @Post(['email/request-otp', 'email/request-code'])
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Send a 6-character uppercase confirmation code to email' })
@@ -140,7 +148,7 @@ export class AuthController {
   }
 
   @Public()
-  @Throttle({ default: { limit: 15, ttl: 60000 } })
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Post(['email/verify-otp', 'email/verify-code'])
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Verify 6-character confirmation code and issue JWT pair' })
@@ -153,7 +161,10 @@ export class AuthController {
   @ApiResponse({ status: 429, description: 'Too many failed verification attempts' })
   async verifyEmailCode(@Body() dto: EmailOtpVerifyDto): Promise<AuthTokensResponse> {
     const verifiedEmail = await this.emailOtpService.verifyCode(dto.email, dto.code);
-    return this.authService.loginWithVerifiedEmail(verifiedEmail);
+    return this.authService.loginWithVerifiedEmail(verifiedEmail, {
+      rememberMe: dto.rememberMe ?? true,
+      displayName: dto.displayName,
+    });
   }
 
   @Public()
@@ -179,7 +190,7 @@ export class AuthController {
   }
 
   @Public()
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
   @Post('login')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -195,7 +206,7 @@ export class AuthController {
   }
 
   @Public()
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Rotate refresh token and issue a new JWT pair' })

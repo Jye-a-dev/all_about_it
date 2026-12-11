@@ -273,7 +273,7 @@ describe("CalculatorPage (SCR-03)", () => {
     expect(screen.getByText("POST /api/v1/admin/sync")).toBeInTheDocument();
   });
 
-  it("pre-fills stack from ?stack=<slug> and displays all locked topology ports", async () => {
+  it("defaults to 2 core layers (Client & Server), allows adding/removing layers and pre-fills ?stack=", async () => {
     mockSearchParamsValue = "stack=client-nextjs";
     render(<CalculatorPage />);
 
@@ -283,22 +283,59 @@ describe("CalculatorPage (SCR-03)", () => {
       ).toBeInTheDocument();
     });
 
-    const topologySection = await screen.findByLabelText(
-      "Mô phỏng Kiến trúc và Cổng Port"
+    expect(screen.getByTestId("layer-slot-client")).toBeInTheDocument();
+    expect(screen.getByTestId("layer-slot-server")).toBeInTheDocument();
+    expect(screen.queryByTestId("layer-slot-database")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("layer-slot-desktop")).not.toBeInTheDocument();
+
+    const resultsSection = await screen.findByLabelText(
+      "Kết quả Phân tích Kiến trúc"
     );
-    expect(topologySection).toHaveTextContent(":80 / :443");
-    expect(topologySection).toHaveTextContent(":5000");
-    expect(topologySection).toHaveTextContent(":3000");
-    expect(topologySection).toHaveTextContent(":3100");
-    expect(topologySection).toHaveTextContent(":5432");
-    expect(topologySection).toHaveTextContent(":6379");
-    expect(topologySection).toHaveTextContent(":7000");
-    expect(topologySection).toHaveTextContent(":8000");
-    expect(topologySection).toHaveTextContent(":9000");
+    expect(resultsSection).toHaveTextContent(":80 / :443");
+    expect(resultsSection).toHaveTextContent(":5000");
+    expect(resultsSection).toHaveTextContent(":3000");
+
+    // Add Database layer via CustomSelect
+    fireEvent.click(
+      screen.getByRole("combobox", { name: "Thêm tầng kiến trúc" })
+    );
+    fireEvent.click(
+      screen.getByRole("option", { name: /Database \(PostgreSQL \+ pgvector\)/i })
+    );
+
+    expect(screen.getByTestId("layer-slot-database")).toBeInTheDocument();
+    expect(resultsSection).toHaveTextContent(":5432");
+
+    // Remove Database layer
+    fireEvent.click(
+      screen.getByRole("button", { name: /Gỡ tầng Database/i })
+    );
+    expect(screen.queryByTestId("layer-slot-database")).not.toBeInTheDocument();
   });
 
-  it("supports drag-and-drop and dropdown selection, calls estimate, renders Mermaid and copies CLI/.env", async () => {
+  it("supports CustomSelect, slot-first drag-and-drop, combinations auto-expand, Mermaid and CLI/.env tabs", async () => {
     render(<CalculatorPage />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("layer-slot-server")).toBeInTheDocument();
+    });
+
+    // Select via CustomSelect on Server slot
+    fireEvent.click(
+      screen.getByRole("combobox", { name: /Chọn stack cho Server/i })
+    );
+    fireEvent.click(
+      screen.getByRole("option", { name: /NestJS Modular/i })
+    );
+    expect(
+      screen.getByText("Đang chọn: NestJS Modular (server-nestjs)")
+    ).toBeInTheDocument();
+
+    // Clear and re-assign via drag-and-drop
+    fireEvent.click(
+      screen.getByRole("button", { name: /Bỏ chọn Server/i })
+    );
+    fireEvent.click(screen.getByTestId("layer-slot-server"));
 
     await waitFor(() => {
       expect(screen.getByTestId("stack-card-server-nestjs")).toBeInTheDocument();
@@ -349,12 +386,29 @@ describe("CalculatorPage (SCR-03)", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Mermaid \(flowchart TD\)/i })
     );
-    expect(screen.getByText(/Layer 1: Edge Proxy Caddy \(:80 \/ :443\)/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Layer 1: Edge Proxy Caddy \(:80 \/ :443\)/)
+    ).toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole("tab", { name: /Lệnh CLI/i }));
     fireEvent.click(screen.getByRole("button", { name: /Copy CLI/i }));
     await waitFor(() => {
       expect(screen.getByText("Copied!")).toBeInTheDocument();
     });
+
+    fireEvent.click(screen.getByRole("tab", { name: /Cấu hình \.env/i }));
+    expect(screen.getByText(/CL_USER_PORT=5000/)).toBeInTheDocument();
+
+    // Combination auto-expands AI layer
+    fireEvent.click(screen.getByRole("button", { name: /Tổ hợp mẫu/i }));
+    expect(
+      await screen.findByText("Modern SaaS Modular", {}, { timeout: 4000 })
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Áp dụng tổ hợp/i }));
+    expect(screen.getByTestId("layer-slot-ai")).toBeInTheDocument();
+    expect(
+      screen.getByText("Đang chọn: FastAPI RAG (ai-fastapi)")
+    ).toBeInTheDocument();
   });
 
   it("prompts GUEST to sign in with GitHub instead of calling POST /api/v1/presets", async () => {

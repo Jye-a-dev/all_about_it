@@ -17,6 +17,7 @@ import type {
   ValidatedTechStack,
 } from './cms.types.js';
 import { stripVietnameseDiacritics } from './google-sheets.parser.js';
+import { isValidHttpReferenceUrl } from './programming-language.parser.js';
 
 const GITHUB_REPO_REGEX = /^https:\/\/github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)(?:\.git)?\/?$/;
 
@@ -84,7 +85,7 @@ export function generateSkillNodeSlug(
   if (node.sourcePath) {
     const segments = node.sourcePath.split('/').filter(Boolean);
     if (segments.length > 3) {
-      return toKebabCase(node.sourcePath.replace(/\.(md|txt)$/i, ''));
+      return toKebabCase(node.sourcePath.replace(/\.(md|txt|xlsx)$/i, ''));
     }
   }
   return toKebabCase(`${node.pillar}-${node.category}-${node.title}`);
@@ -219,6 +220,9 @@ export class CmsValidatorService {
           scaleTags: row.scaleTags,
           ratingScore,
           comment: row.comment,
+          architectureOverview: row.architectureOverview ?? null,
+          whenToUse: row.whenToUse ?? null,
+          whenToAvoid: row.whenToAvoid ?? null,
         });
       }
     }
@@ -313,6 +317,17 @@ export class CmsValidatorService {
         continue;
       }
 
+      const refUrl = node.referenceUrl?.trim() || null;
+      if (refUrl && !isValidHttpReferenceUrl(refUrl)) {
+        errors.push({
+          sheetTab: `Drive:${node.pillar}`,
+          rowNumber: i + 1,
+          field: 'URL',
+          message: `Invalid reference URL "${refUrl}" for "${node.title}" (expected http:// or https://)`,
+        });
+        continue;
+      }
+
       seenSlugs.set(slug, node.sourcePath);
       validated.push({
         slug,
@@ -324,6 +339,12 @@ export class CmsValidatorService {
         contentMd: node.contentMd,
         contentHash: node.contentHash,
         sortOrder: node.sortOrder,
+        level: node.level ?? null,
+        topic: node.topic ?? null,
+        summary: node.summary ?? null,
+        practiceNote: node.practiceNote ?? null,
+        referenceUrl: refUrl,
+        orderIndex: node.orderIndex ?? null,
       });
     }
 

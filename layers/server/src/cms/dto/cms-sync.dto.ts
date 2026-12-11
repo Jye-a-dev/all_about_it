@@ -1,8 +1,21 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { SyncSource, SyncStatus } from '@prisma/client';
 import { Type } from 'class-transformer';
-import { IsBoolean, IsEnum, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
-import type { DriveSyncStats, SyncDiffResult, SyncSourceScope } from '../cms.types.js';
+import {
+  ArrayMinSize,
+  IsArray,
+  IsBoolean,
+  IsEnum,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
+import type { DriveFolderKey, DriveSyncStats, SyncDiffResult, SyncSourceScope } from '../cms.types.js';
 
 export class TriggerSyncDto {
   @ApiPropertyOptional({
@@ -52,6 +65,36 @@ export class TriggerSyncDto {
   @IsString()
   @MaxLength(256)
   progLangFolderId?: string;
+
+  @ApiPropertyOptional({
+    description: 'Optional list of Google Sheets tab names to sync (empty array skips Google Sheets)',
+    type: [String],
+  })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  @MaxLength(128, { each: true })
+  sheetTabs?: string[];
+
+  @ApiPropertyOptional({
+    description: 'Optional list of Google Drive folder keys to sync in full',
+    enum: ['knowledge', 'programming_language'],
+    isArray: true,
+  })
+  @IsOptional()
+  @IsArray()
+  @IsIn(['knowledge', 'programming_language'], { each: true })
+  driveFolderKeys?: DriveFolderKey[];
+
+  @ApiPropertyOptional({
+    description: 'Optional list of specific Google Drive file IDs to sync',
+    type: [String],
+  })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  @MaxLength(256, { each: true })
+  driveFileIds?: string[];
 }
 
 export class SyncExecutionResponseDto {
@@ -128,4 +171,21 @@ export class QuerySyncLogsDto {
   @IsOptional()
   @IsEnum(SyncStatus)
   status?: SyncStatus;
+}
+
+export class DeleteSyncLogsDto {
+  @ApiProperty({
+    description: 'Array of SyncLog UUIDs (v4) to delete',
+    type: [String],
+    example: ['550e8400-e29b-41d4-a716-446655440000'],
+  })
+  @IsArray()
+  @ArrayMinSize(1)
+  @IsUUID('4', { each: true })
+  ids!: string[];
+}
+
+export class DeleteSyncLogsResponseDto {
+  @ApiProperty({ example: 3 })
+  deletedCount!: number;
 }

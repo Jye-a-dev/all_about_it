@@ -1,11 +1,23 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, Eye, History, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  Eye,
+  History,
+  RefreshCw,
+  Trash2,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ADMIN_COPY } from "@/constants/copy";
-import { fetchAdminSyncLogById, fetchAdminSyncLogs } from "@/lib/admin-api";
+import {
+  deleteAdminSyncLogs,
+  fetchAdminSyncLogById,
+  fetchAdminSyncLogs,
+} from "@/lib/admin-api";
 import type {
   PaginatedSyncLogsResult,
   SyncLogRecord,
@@ -39,6 +51,14 @@ export default function AdminSyncLogsPage() {
   const [selectedLog, setSelectedLog] = useState<SyncLogRecord | null>(null);
   const [drawerLoading, setDrawerLoading] = useState(false);
   const [drawerError, setDrawerError] = useState<string | null>(null);
+
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [actionFeedback, setActionFeedback] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
 
   const loadLogs = useCallback(async () => {
     setIsLoading(true);
@@ -110,8 +130,53 @@ export default function AdminSyncLogsPage() {
     }
   };
 
-  const items = data?.items ?? [];
+  const items = useMemo(() => data?.items ?? [], [data?.items]);
   const meta = data?.meta;
+
+  const pageItemIds = useMemo(() => items.map((item) => item.id), [items]);
+  const allPageSelected =
+    pageItemIds.length > 0 && pageItemIds.every((id) => selectedIds.includes(id));
+
+  const toggleSelectAllOnPage = () => {
+    if (allPageSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !pageItemIds.includes(id)));
+    } else {
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...pageItemIds])));
+    }
+  };
+
+  const toggleSelectRow = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleConfirmBulkDelete = async () => {
+    if (selectedIds.length === 0) return;
+    setIsDeleting(true);
+    setActionFeedback(null);
+    try {
+      const res = await deleteAdminSyncLogs(selectedIds);
+      setSelectedIds([]);
+      setConfirmDeleteOpen(false);
+      setActionFeedback({
+        type: "success",
+        message: `Đã xóa ${res.deletedCount} bản ghi nhật ký thành công.`,
+      });
+      await loadLogs();
+    } catch (err) {
+      setConfirmDeleteOpen(false);
+      setActionFeedback({
+        type: "error",
+        message:
+          err instanceof Error && err.message
+            ? err.message
+            : "Không thể xóa nhật ký đã chọn.",
+      });
+    } finally {
+      setIsDeleting(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -142,7 +207,12 @@ export default function AdminSyncLogsPage() {
           </Button>
         </div>
 
-        <div className="mt-5 flex flex-col gap-3 sm:flex-row">
+        <div className="mt-4 flex items-center gap-2.5 rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-xs text-zinc-700 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300">
+          <Clock className="h-4 w-4 shrink-0 text-zinc-500" />
+          <span>Hệ thống tự động xóa các bản ghi nhật ký cũ hơn 30 ngày.</span>
+        </div>
+
+        <div className="mt-4 flex flex-col gap-3 sm:flex-row">
           <select
             value={sourceFilter}
             onChange={(e) => {
@@ -178,6 +248,65 @@ export default function AdminSyncLogsPage() {
           </select>
         </div>
       </section>
+
+      {actionFeedback ? (
+        <div
+          role="status"
+          className={
+            actionFeedback.type === "success"
+              ? "flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200"
+              : "flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-900 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-200"
+          }
+        >
+          <div className="flex items-center gap-2">
+            {actionFeedback.type === "success" ? (
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            ) : (
+              <AlertTriangle className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
+            )}
+            <span>{actionFeedback.message}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActionFeedback(null)}
+            className="text-xs font-medium underline-offset-2 hover:underline"
+          >
+            Đóng
+          </button>
+        </div>
+      ) : null}
+
+      {selectedIds.length > 0 ? (
+        <div
+          role="region"
+          aria-label="Thao tác hàng loạt nhật ký"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-300 bg-zinc-50 px-4 py-3 dark:border-zinc-700 dark:bg-zinc-900"
+        >
+          <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+            Đã chọn {selectedIds.length} nhật ký
+          </span>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setSelectedIds([])}
+              className="min-h-[38px]"
+            >
+              Bỏ chọn
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => setConfirmDeleteOpen(true)}
+              className="min-h-[38px] gap-1.5 bg-red-600 text-white hover:bg-red-700 dark:bg-red-600 dark:hover:bg-red-700"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Xóa mục đã chọn</span>
+            </Button>
+          </div>
+        </div>
+      ) : null}
 
       {isLoading ? (
         <div
@@ -231,6 +360,15 @@ export default function AdminSyncLogsPage() {
             <table className="w-full border-collapse text-left text-xs">
               <thead className="border-b border-zinc-200 bg-zinc-50 text-zinc-600 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-400">
                 <tr>
+                  <th className="w-10 px-4 py-3">
+                    <input
+                      type="checkbox"
+                      checked={allPageSelected}
+                      onChange={toggleSelectAllOnPage}
+                      aria-label="Chọn tất cả trên trang"
+                      className="h-4 w-4 rounded border-zinc-300 text-zinc-900 focus:ring-2 focus:ring-zinc-900 dark:border-zinc-700 dark:bg-zinc-900"
+                    />
+                  </th>
                   <th className="px-4 py-3 font-semibold">
                     {ADMIN_COPY.syncLogs.tableHeaders.time}
                   </th>
@@ -260,6 +398,15 @@ export default function AdminSyncLogsPage() {
                     key={log.id}
                     className="hover:bg-zinc-50/80 dark:hover:bg-zinc-950/60"
                   >
+                    <td className="w-10 px-4 py-3">
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.includes(log.id)}
+                        onChange={() => toggleSelectRow(log.id)}
+                        aria-label={`Chọn nhật ký ${log.id}`}
+                        className="h-4 w-4 rounded border-zinc-300 text-zinc-900 focus:ring-2 focus:ring-zinc-900 dark:border-zinc-700 dark:bg-zinc-900"
+                      />
+                    </td>
                     <td className="px-4 py-3 font-mono text-[11px] text-zinc-600 dark:text-zinc-400">
                       {new Date(log.createdAt).toLocaleString("vi-VN")}
                     </td>
@@ -333,6 +480,59 @@ export default function AdminSyncLogsPage() {
           ) : null}
         </div>
       )}
+
+      {confirmDeleteOpen ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-delete-logs-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[1px]"
+          onClick={() => {
+            if (!isDeleting) setConfirmDeleteOpen(false);
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-zinc-200 bg-white p-6 shadow-xl dark:border-zinc-800 dark:bg-zinc-950"
+          >
+            <h3
+              id="confirm-delete-logs-title"
+              className="text-base font-bold text-zinc-950 dark:text-zinc-50"
+            >
+              Xác nhận xóa nhật ký đồng bộ
+            </h3>
+            <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
+              Bạn có chắc chắn muốn xóa vĩnh viễn{" "}
+              <strong className="text-zinc-900 dark:text-zinc-100">
+                {selectedIds.length}
+              </strong>{" "}
+              bản ghi nhật ký đã chọn? Thao tác này không thể hoàn tác.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isDeleting}
+                onClick={() => setConfirmDeleteOpen(false)}
+                className="min-h-[40px]"
+              >
+                Hủy
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={isDeleting}
+                onClick={() => void handleConfirmBulkDelete()}
+                className="min-h-[40px] gap-1.5 bg-red-600 text-white hover:bg-red-700 dark:bg-red-600 dark:hover:bg-red-700"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>{isDeleting ? "Đang xóa..." : "Xác nhận xóa"}</span>
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {drawerOpen ? (
         <SyncLogDetailDrawer

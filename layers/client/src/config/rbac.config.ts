@@ -69,16 +69,28 @@ export interface RouteRule {
 }
 
 export const ROUTE_RULES: readonly RouteRule[] = [
+  // Group 1: Public Portal (GUEST, SHELL-01)
   { path: "/", minRole: "GUEST", exact: true },
-  { path: "/learn/skill-tree", minRole: "GUEST" },
+  { path: "/programing_language", minRole: "GUEST" },
+  { path: "/framework", minRole: "GUEST" },
   { path: "/calculator", minRole: "GUEST" },
-  { path: "/presets", minRole: "MEMBER" },
-  { path: "/ai-copilot", minRole: "MEMBER" },
-  { path: "/contribute", minRole: "CONTRIBUTOR" },
+  // Group 2: Protected Workspace (/user/*, SHELL-01 + GUARD-01)
+  { path: "/user", minRole: "MEMBER", exact: true },
+  { path: "/user/presets", minRole: "MEMBER" },
+  { path: "/user/settings", minRole: "MEMBER" },
+  { path: "/user/ai-copilot", minRole: "MEMBER" },
+  { path: "/user/contribute", minRole: "CONTRIBUTOR" },
+  // Group 3: Admin Governance (/admin/*, SHELL-02 + GUARD-01)
   { path: "/admin", minRole: "ADMIN", exact: true },
   { path: "/admin/stacks", minRole: "ADMIN" },
+  { path: "/admin/programming_language", minRole: "ADMIN" },
+  { path: "/admin/programing_language", minRole: "ADMIN" },
   { path: "/admin/sync-logs", minRole: "ADMIN" },
+  { path: "/admin/logs", minRole: "ADMIN" },
   { path: "/admin/users", minRole: "ADMIN" },
+  // Group 4: System & Error (SHELL-03)
+  { path: "/login", minRole: "GUEST" },
+  { path: "/register", minRole: "GUEST" },
   { path: "/auth/callback", minRole: "GUEST" },
   { path: "/401", minRole: "GUEST" },
   { path: "/403", minRole: "GUEST" },
@@ -94,9 +106,14 @@ export interface NavItem {
 
 export const NAV_ITEMS: readonly NavItem[] = [
   { label: "Tổng quan", href: "/", minRole: "GUEST" },
-  { label: "Lộ trình học", href: "/learn/skill-tree", minRole: "GUEST" },
+  {
+    label: "Ngôn ngữ lập trình",
+    href: "/programing_language",
+    minRole: "GUEST",
+  },
+  { label: "Framework", href: "/framework", minRole: "GUEST" },
   { label: "Gợi ý công nghệ", href: "/calculator", minRole: "GUEST" },
-  { label: "Dự án của tôi", href: "/presets", minRole: "MEMBER" },
+  { label: "Không gian của tôi", href: "/user", minRole: "MEMBER" },
 ];
 
 export function normalizeRole(role?: string | null): Role {

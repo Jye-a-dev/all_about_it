@@ -10,7 +10,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { ArrowLeft, Loader2, Mail, X } from "lucide-react";
+import { ArrowLeft, Loader2, Mail } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AUTH_MODAL_COPY } from "@/constants/copy";
 import { ApiError } from "@/lib/api-client";
@@ -395,69 +395,5 @@ export function AuthSignInPanel({
 }
 
 export function AuthModal() {
-  const { isAuthModalOpen, closeAuthModal, authModalRedirect } = useAuth();
-
-  useEffect(() => {
-    if (!isAuthModalOpen) return;
-    const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (typeof event.key !== "string" || !event.key) return;
-      if (event.key === "Escape") {
-        closeAuthModal();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isAuthModalOpen, closeAuthModal]);
-
-  if (!isAuthModalOpen) {
-    return null;
-  }
-
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/50 p-4 backdrop-blur-[2px]"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) {
-          closeAuthModal();
-        }
-      }}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="auth-modal-title"
-        className="workbench-panel-in w-full max-w-md rounded-xl border border-zinc-200 bg-white p-6 shadow-lg dark:border-zinc-800 dark:bg-zinc-950"
-      >
-        <div className="mb-5 flex items-start justify-between gap-4">
-          <div>
-            <p className="font-mono text-xs text-zinc-500 dark:text-zinc-400">
-              {AUTH_MODAL_COPY.eyebrow}
-            </p>
-            <h2
-              id="auth-modal-title"
-              className="mt-1 text-lg font-semibold tracking-tight text-zinc-900 dark:text-zinc-100"
-            >
-              {AUTH_MODAL_COPY.title}
-            </h2>
-            <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
-              {AUTH_MODAL_COPY.subtitle}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={closeAuthModal}
-            aria-label={AUTH_MODAL_COPY.closeAriaLabel}
-            className="flex min-h-11 min-w-11 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:outline-none dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100 dark:focus-visible:ring-zinc-100"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <AuthSignInPanel
-          redirectPath={authModalRedirect}
-          onSuccess={closeAuthModal}
-        />
-      </div>
-    </div>
-  );
+  return null;
 }

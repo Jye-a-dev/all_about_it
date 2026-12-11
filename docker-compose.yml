@@ -34,8 +34,60 @@ services:
       - ./gateway/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+    depends_on:
+      cl_user:
+        condition: service_healthy
+      server:
+        condition: service_healthy
     networks:
       - edge_net
+
+  cl_user:
+    build:
+      context: .
+      dockerfile: layers/client/Dockerfile
+    container_name: allaboutit_cl_user
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    expose:
+      - "${CL_USER_PORT:-5000}"
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      PORT: ${CL_USER_PORT:-5000}
+      HOSTNAME: 0.0.0.0
+      SERVER_INTERNAL_URL: http://server:${SERVER_PORT:-3000}
+    depends_on:
+      server:
+        condition: service_healthy
+    networks:
+      - edge_net
+
+  server:
+    build:
+      context: .
+      dockerfile: layers/server/Dockerfile
+    container_name: allaboutit_server
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    expose:
+      - "${SERVER_PORT:-3000}"
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      PORT: ${SERVER_PORT:-3000}
+      SERVER_PORT: ${SERVER_PORT:-3000}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:${REDIS_PORT:-6379}/0
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - edge_net
+      - data_net
 
   redis:
     image: redis:7-alpine
@@ -62,31 +114,3 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
-
-  # ----------------------------------------------------------------------------
-  # App Layers (profiles: ["apps"]) — Cloned from Framework *_Template repos
-  # Uncomment and configure per Task (T-002+: postgres/redis, cl_user, cl_admin, server, ai)
-  # ----------------------------------------------------------------------------
-  # cl_user:
-  #   profiles: ["apps"]
-  #   container_name: allaboutit_cl_user
-  #   expose: ["${CL_USER_PORT:-5000}"]
-  #   networks: [edge_net]
-  #
-  # cl_admin:
-  #   profiles: ["apps"]
-  #   container_name: allaboutit_cl_admin
-  #   expose: ["${CL_ADMIN_PORT:-5100}"]
-  #   networks: [edge_net]
-  #
-  # server:
-  #   profiles: ["apps"]
-  #   container_name: allaboutit_server
-  #   expose: ["${SERVER_PORT:-3000}"]
-  #   networks: [edge_net, data_net]
-  #
-  # ai:
-  #   profiles: ["apps"]
-  #   container_name: allaboutit_ai
-  #   expose: ["${AI_PORT:-3100}"]
-  #   networks: [edge_net, data_net]

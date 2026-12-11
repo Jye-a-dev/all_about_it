@@ -7,14 +7,15 @@ import {
 import type { Preset, Prisma } from '@prisma/client';
 import type { AuthenticatedUser } from '../auth/auth.types.js';
 import { assertOwnership } from '../auth/helpers/ownership.helper.js';
+import {
+  assertSafePresetPayload,
+  EnvInjectionBlockedException,
+  isSafeGeneratedEnv,
+} from '../common/security/env-injection.validator.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { VALID_STACK_LAYERS } from '../stacks/stacks.constants.js';
 import type { CreatePresetDto, QueryPresetsDto, UpdatePresetDto } from './dto/presets.dto.js';
-import {
-  DANGEROUS_ENV_KEYS,
-  LOCKED_ENV_PORTS,
-  RESERVED_LAYER_ENV_VARS,
-} from './presets.constants.js';
+import { LOCKED_ENV_PORTS, RESERVED_LAYER_ENV_VARS } from './presets.constants.js';
 
 const VALID_LAYER_SET = new Set<string>(VALID_STACK_LAYERS);
 
@@ -57,6 +58,7 @@ export class PresetsService {
   }
 
   async create(user: AuthenticatedUser, dto: CreatePresetDto): Promise<Preset> {
+    assertSafePresetPayload(dto);
     const normalizedLayers = this.normalizeAndValidateLayersShape(dto.selectedLayersJson);
     await this.verifyActiveStackSlugs(normalizedLayers);
 
@@ -79,6 +81,8 @@ export class PresetsService {
   }
 
   async update(id: string, user: AuthenticatedUser, dto: UpdatePresetDto): Promise<Preset> {
+    // Reject hostile payloads before any DB lookup so they never reach persistence or logs.
+    assertSafePresetPayload(dto);
     const existing = await this.prisma.preset.findUnique({ where: { id } });
     if (!existing) {
       throw new NotFoundException(`Preset "${id}" not found`);
@@ -143,7 +147,7 @@ export class PresetsService {
     for (const [rawKey, value] of entries) {
       const layer = rawKey.trim().toLowerCase();
       if (!VALID_LAYER_SET.has(layer)) {
-        throw new BadRequestException(`Invalid layer "${rawKey}" in selectedLayersJson`);
+        throw new BadRequestException('selectedLayersJson contains an unsupported layer key');
       }
 
       if (typeof value === 'string') {
@@ -214,44 +218,27 @@ export class PresetsService {
   }
 
   private validateGeneratedEnv(rawEnv: string): string {
-    if (rawEnv.includes('\0')) {
-      throw new BadRequestException('generatedEnv must not contain null bytes');
+    if (!isSafeGeneratedEnv(rawEnv)) {
+      throw new EnvInjectionBlockedException('generatedEnv');
     }
 
-    if (/\$\(/.test(rawEnv) || rawEnv.includes('`')) {
-      throw new BadRequestException(
-        'generatedEnv must not contain command substitution ($(...) or backticks)',
-      );
-    }
-
-    const lines = rawEnv.split(/\r?\n/);
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith('#')) {
+    for (const rawLine of rawEnv.split('\n')) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith('#')) {
         continue;
       }
 
-      const eqIndex = trimmed.indexOf('=');
-      if (eqIndex <= 0) {
-        continue;
-      }
-
-      const rawKey = trimmed.slice(0, eqIndex).trim();
-      const key = rawKey.replace(/^export\s+/i, '').trim();
-      if (DANGEROUS_ENV_KEYS.has(key.toUpperCase())) {
-        throw new BadRequestException(
-          `generatedEnv contains forbidden execution variable "${key}"`,
-        );
-      }
-
-      const value = trimmed.slice(eqIndex + 1).trim();
+      const eqIndex = line.indexOf('=');
+      const key = line.slice(0, eqIndex);
+      const value = line.slice(eqIndex + 1).trim();
 
       const lockedPort = LOCKED_ENV_PORTS[key];
       if (lockedPort !== undefined) {
         const parsed = Number.parseInt(value, 10);
         if (!Number.isInteger(parsed) || String(parsed) !== value || parsed !== lockedPort) {
+          // Value is intentionally not echoed back.
           throw new BadRequestException(
-            `generatedEnv port mismatch for ${key}: expected ${lockedPort}, got "${value}"`,
+            `generatedEnv port mismatch for ${key}: expected ${lockedPort}`,
           );
         }
       }

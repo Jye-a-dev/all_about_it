@@ -42,6 +42,28 @@ describe('TokenCryptoService', () => {
     tamperedTag[0] = (tamperedTag[0] ?? 0) ^ 0xff;
     const tamperedPayload = [parts[0], parts[1], tamperedTag.toString('base64'), parts[3]].join(':');
 
-    expect(() => service.decrypt(tamperedPayload)).toThrow();
+    expect(() => service.decrypt(tamperedPayload)).toThrow('Failed to decrypt token payload');
+  });
+
+  it('uses random 12-byte IVs and rejects wrong-key or 1-byte-modified ciphertext without leaking secrets', () => {
+    const key1 = randomBytes(32).toString('hex');
+    const key2 = randomBytes(32).toString('hex');
+    const service1 = createCryptoService(key1);
+    const service2 = createCryptoService(key2);
+    const plainText = 'gho_random_iv_check_token';
+
+    const enc1 = service1.encrypt(plainText);
+    const enc2 = service1.encrypt(plainText);
+    expect(enc1).not.toBe(enc2);
+
+    try {
+      service2.decrypt(enc1);
+      expect.unreachable('Expected wrong-key decrypt to throw');
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      expect(msg).not.toContain(plainText);
+      expect(msg).not.toContain(key1);
+      expect(msg).not.toContain(key2);
+    }
   });
 });

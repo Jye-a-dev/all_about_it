@@ -3,8 +3,10 @@ import {
   canAccessRoute,
   hasMinRole,
   hasPermission,
+  NAV_ITEMS,
   normalizeRole,
   ROLES,
+  ROUTE_RULES,
 } from "./rbac.config";
 
 describe("rbac.config", () => {
@@ -67,37 +69,65 @@ describe("rbac.config", () => {
   });
 
   describe("canAccessRoute", () => {
-    it("allows GUEST on public and error routes and blocks /presets and /admin*", () => {
+    it("allows GUEST on public and error routes and blocks /user/* and /admin*", () => {
       expect(canAccessRoute("GUEST", "/")).toBe(true);
-      expect(canAccessRoute("GUEST", "/learn/skill-tree")).toBe(true);
+      expect(canAccessRoute("GUEST", "/programing_language")).toBe(true);
+      expect(canAccessRoute("GUEST", "/framework")).toBe(true);
       expect(canAccessRoute("GUEST", "/calculator")).toBe(true);
       expect(canAccessRoute("GUEST", "/auth/callback")).toBe(true);
       expect(canAccessRoute("GUEST", "/401")).toBe(true);
       expect(canAccessRoute("GUEST", "/403")).toBe(true);
       expect(canAccessRoute("GUEST", "/429")).toBe(true);
-      expect(canAccessRoute("GUEST", "/presets")).toBe(false);
+      expect(canAccessRoute("GUEST", "/user")).toBe(false);
+      expect(canAccessRoute("GUEST", "/user/presets")).toBe(false);
+      expect(canAccessRoute("GUEST", "/user/settings")).toBe(false);
+      expect(canAccessRoute("GUEST", "/user/ai-copilot")).toBe(false);
+      expect(canAccessRoute("GUEST", "/user/contribute")).toBe(false);
       expect(canAccessRoute("GUEST", "/admin")).toBe(false);
       expect(canAccessRoute("GUEST", "/admin/stacks")).toBe(false);
       expect(canAccessRoute("GUEST", "/admin/sync-logs")).toBe(false);
       expect(canAccessRoute("GUEST", "/admin/users")).toBe(false);
     });
 
-    it("allows MEMBER and CONTRIBUTOR on /presets but blocks /admin*", () => {
-      for (const role of ["MEMBER", "CONTRIBUTOR"] as const) {
-        expect(canAccessRoute(role, "/")).toBe(true);
-        expect(canAccessRoute(role, "/presets")).toBe(true);
-        expect(canAccessRoute(role, "/admin")).toBe(false);
-        expect(canAccessRoute(role, "/admin/sync-logs")).toBe(false);
-      }
+    it("allows MEMBER on /user, /user/presets, /user/settings and blocks /user/contribute & /admin*", () => {
+      expect(canAccessRoute("MEMBER", "/")).toBe(true);
+      expect(canAccessRoute("MEMBER", "/user")).toBe(true);
+      expect(canAccessRoute("MEMBER", "/user/presets")).toBe(true);
+      expect(canAccessRoute("MEMBER", "/user/settings")).toBe(true);
+      expect(canAccessRoute("MEMBER", "/user/ai-copilot")).toBe(true);
+      expect(canAccessRoute("MEMBER", "/user/contribute")).toBe(false);
+      expect(canAccessRoute("MEMBER", "/admin")).toBe(false);
+      expect(canAccessRoute("MEMBER", "/admin/sync-logs")).toBe(false);
+    });
+
+    it("allows CONTRIBUTOR on /user/contribute and blocks /admin*", () => {
+      expect(canAccessRoute("CONTRIBUTOR", "/user")).toBe(true);
+      expect(canAccessRoute("CONTRIBUTOR", "/user/presets")).toBe(true);
+      expect(canAccessRoute("CONTRIBUTOR", "/user/contribute")).toBe(true);
+      expect(canAccessRoute("CONTRIBUTOR", "/admin")).toBe(false);
     });
 
     it("allows ADMIN on all routes including /admin/*", () => {
       expect(canAccessRoute("ADMIN", "/")).toBe(true);
-      expect(canAccessRoute("ADMIN", "/presets")).toBe(true);
+      expect(canAccessRoute("ADMIN", "/user")).toBe(true);
+      expect(canAccessRoute("ADMIN", "/user/presets")).toBe(true);
+      expect(canAccessRoute("ADMIN", "/user/contribute")).toBe(true);
       expect(canAccessRoute("ADMIN", "/admin")).toBe(true);
       expect(canAccessRoute("ADMIN", "/admin/stacks")).toBe(true);
       expect(canAccessRoute("ADMIN", "/admin/sync-logs")).toBe(true);
       expect(canAccessRoute("ADMIN", "/admin/users")).toBe(true);
+    });
+
+    it("covers all v_0.0.1 & v_0.0.2 ROUTE_RULES and keeps /admin out of NAV_ITEMS", () => {
+      expect(ROUTE_RULES.length).toBe(22);
+      expect(canAccessRoute("GUEST", "/login")).toBe(true);
+      expect(canAccessRoute("GUEST", "/register")).toBe(true);
+      expect(canAccessRoute("GUEST", "/admin/logs")).toBe(false);
+      expect(canAccessRoute("ADMIN", "/admin/logs")).toBe(true);
+      expect(canAccessRoute("GUEST", "/admin/programming_language")).toBe(false);
+      expect(canAccessRoute("ADMIN", "/admin/programming_language")).toBe(true);
+      expect(canAccessRoute("ADMIN", "/admin/programing_language")).toBe(true);
+      expect(NAV_ITEMS.some((item) => item.href.startsWith("/admin"))).toBe(false);
     });
   });
 

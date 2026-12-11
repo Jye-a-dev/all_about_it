@@ -1,14 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, BookOpen, ShieldX } from "lucide-react";
+import { ArrowLeft, BookOpen, LayoutDashboard, ShieldX } from "lucide-react";
 import { MinimalShell } from "@/components/layout/minimal-shell";
 import { Button } from "@/components/ui/button";
 import { ERROR_PAGES_COPY } from "@/constants/copy";
 import { usePermission } from "@/hooks/use-permission";
 
 export default function ForbiddenPage() {
-  const { role } = usePermission();
+  const { role, isAuthenticated } = usePermission();
 
   return (
     <MinimalShell
@@ -35,10 +35,21 @@ export default function ForbiddenPage() {
             </Button>
           </Link>
 
-          <Link href="/learn/skill-tree" className="flex-1">
+          <Link
+            href={isAuthenticated ? "/user" : "/programing_language"}
+            className="flex-1"
+          >
             <Button variant="outline" className="min-h-11 w-full gap-2">
-              <BookOpen className="h-4 w-4" />
-              <span>{ERROR_PAGES_COPY.e403.skillTreeLabel}</span>
+              {isAuthenticated ? (
+                <LayoutDashboard className="h-4 w-4" />
+              ) : (
+                <BookOpen className="h-4 w-4" />
+              )}
+              <span>
+                {isAuthenticated
+                  ? ERROR_PAGES_COPY.e403.workspaceLabel
+                  : ERROR_PAGES_COPY.e403.skillTreeLabel}
+              </span>
             </Button>
           </Link>
         </div>

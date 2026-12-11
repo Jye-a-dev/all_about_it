@@ -18,7 +18,7 @@ import { RolesGuard } from '../../auth/guards/roles.guard.js';
 import type { EnvConfig } from '../../config/env.validation.js';
 import type { PrismaService } from '../../prisma/prisma.service.js';
 import type { RedisService } from '../../redis/redis.service.js';
-import { UpdateSkillProgressDto } from './dto/skills.dto.js';
+import { UpdateSkillNodeDetailDto, UpdateSkillProgressDto } from './dto/skills.dto.js';
 import { SkillsController } from './skills.controller.js';
 import { SkillsService } from './skills.service.js';
 import type { CachedSkillNode } from './skills.types.js';
@@ -74,7 +74,7 @@ describe('SkillsController & SkillsService', () => {
     transform: true,
   });
 
-  it('blocks unauthenticated/Guest requests and allows MEMBER/ADMIN on Skills endpoints', async () => {
+  it('allows public/Guest access on getTree & getNodeDetail and restricts updateProgress to MEMBER+', async () => {
     const configService = { get: () => jwtSecret } as unknown as ConfigService<EnvConfig, true>;
     const redisService = {
       getClient: () => ({ get: vi.fn().mockResolvedValue(null) }),
@@ -90,42 +90,46 @@ describe('SkillsController & SkillsService', () => {
     );
     const rolesGuard = new RolesGuard(reflector);
 
-    const handlers = ['getTree', 'updateProgress'].map(
-      (name) =>
-        Object.getOwnPropertyDescriptor(SkillsController.prototype, name)?.value as (
-          ...args: unknown[]
-        ) => unknown,
-    );
-
-    for (const handler of handlers) {
+    for (const publicName of ['getTree', 'getNodeDetail']) {
+      const handler = Object.getOwnPropertyDescriptor(SkillsController.prototype, publicName)
+        ?.value as (...args: unknown[]) => unknown;
       const noTokenCtx = createHttpContext({ headers: {} }, handler, SkillsController);
-      await expect(jwtGuard.canActivate(noTokenCtx)).rejects.toThrow(UnauthorizedException);
-
-      const guestCtx = createHttpContext(
-        { user: makeUser({ role: Role.GUEST }) },
-        handler,
-        SkillsController,
-      );
-      expect(() => rolesGuard.canActivate(guestCtx)).toThrow(ForbiddenException);
-
-      const memberToken = jwtService.sign(
-        {
-          sub: '11111111-1111-4111-8111-111111111111',
-          githubId: 'gh-1',
-          username: 'member1',
-          role: Role.MEMBER,
-          jti: 'jti-member',
-          type: 'access',
-        },
-        { secret: jwtSecret, expiresIn: '1h' },
-      );
-      const memberReq: Record<string, unknown> = {
-        headers: { authorization: `Bearer ${memberToken}` },
-      };
-      const memberCtx = createHttpContext(memberReq, handler, SkillsController);
-      await expect(jwtGuard.canActivate(memberCtx)).resolves.toBe(true);
-      expect(rolesGuard.canActivate(memberCtx)).toBe(true);
+      await expect(jwtGuard.canActivate(noTokenCtx)).resolves.toBe(true);
+      expect(rolesGuard.canActivate(noTokenCtx)).toBe(true);
     }
+
+    const progressHandler = Object.getOwnPropertyDescriptor(
+      SkillsController.prototype,
+      'updateProgress',
+    )?.value as (...args: unknown[]) => unknown;
+
+    const noTokenCtx = createHttpContext({ headers: {} }, progressHandler, SkillsController);
+    await expect(jwtGuard.canActivate(noTokenCtx)).rejects.toThrow(UnauthorizedException);
+
+    const guestCtx = createHttpContext(
+      { user: makeUser({ role: Role.GUEST }) },
+      progressHandler,
+      SkillsController,
+    );
+    expect(() => rolesGuard.canActivate(guestCtx)).toThrow(ForbiddenException);
+
+    const memberToken = jwtService.sign(
+      {
+        sub: '11111111-1111-4111-8111-111111111111',
+        githubId: 'gh-1',
+        username: 'member1',
+        role: Role.MEMBER,
+        jti: 'jti-member',
+        type: 'access',
+      },
+      { secret: jwtSecret, expiresIn: '1h' },
+    );
+    const memberReq: Record<string, unknown> = {
+      headers: { authorization: `Bearer ${memberToken}` },
+    };
+    const memberCtx = createHttpContext(memberReq, progressHandler, SkillsController);
+    await expect(jwtGuard.canActivate(memberCtx)).resolves.toBe(true);
+    expect(rolesGuard.canActivate(memberCtx)).toBe(true);
   });
 
   it('validates UpdateSkillProgressDto strictly (UUID nodeId + boolean completed)', async () => {
@@ -139,6 +143,17 @@ describe('SkillsController & SkillsService', () => {
     await expect(
       pipe.transform(
         { nodeId: '550e8400-e29b-41d4-a716-446655440000', completed: 'yes' },
+        { type: 'body', metatype: UpdateSkillProgressDto },
+      ),
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      pipe.transform(
+        {
+          nodeId: '550e8400-e29b-41d4-a716-446655440000',
+          completed: true,
+          userId: 'spoofed-user-id',
+        },
         { type: 'body', metatype: UpdateSkillProgressDto },
       ),
     ).rejects.toThrow(BadRequestException);
@@ -282,5 +297,27 @@ describe('SkillsController & SkillsService', () => {
       select: { nodeId: true, completed: true, updatedAt: true },
     });
     expect(del).toHaveBeenCalledWith('skills:progress:user:user-1');
+  });
+
+  it('rejects root fields (title, category, pillar, slug, sortOrder) on UpdateSkillNodeDetailDto', async () => {
+    await expect(
+      pipe.transform(
+        { title: 'Hack Title', category: 'Rust', pillar: 'Knowledge' },
+        { type: 'body', metatype: UpdateSkillNodeDetailDto },
+      ),
+    ).rejects.toThrow(BadRequestException);
+
+    const valid = (await pipe.transform(
+      {
+        summary: 'Hiểu biến',
+        practiceNote: 'Thực hành ép kiểu',
+        contentMd: '## Ví dụ\n```python\nx = 1\n```',
+      },
+      { type: 'body', metatype: UpdateSkillNodeDetailDto },
+    )) as UpdateSkillNodeDetailDto;
+    expect(valid).toMatchObject({
+      summary: 'Hiểu biến',
+      practiceNote: 'Thực hành ép kiểu',
+    });
   });
 });

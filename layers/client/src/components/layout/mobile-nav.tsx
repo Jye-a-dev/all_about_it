@@ -4,7 +4,9 @@ import Link from "next/link";
 import { LogIn, LogOut } from "lucide-react";
 import type { NavItem } from "@/config/rbac.config";
 import { APP_COPY } from "@/constants/copy";
+import { sanitizeRedirectPath } from "@/lib/redirect";
 import type { SanitizedUser } from "@/types/auth";
+import { BrandLogo } from "@/components/ui/brand-logo";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/utils/cn";
 
@@ -15,7 +17,6 @@ export interface MobileNavProps {
   user: SanitizedUser | null;
   isAuthenticated: boolean;
   onClose: () => void;
-  onOpenAuthModal: () => void;
   onLogout: () => Promise<void>;
 }
 
@@ -26,15 +27,26 @@ export function MobileNav({
   user,
   isAuthenticated,
   onClose,
-  onOpenAuthModal,
   onLogout,
 }: MobileNavProps) {
   if (!open) return null;
 
   const safeItems = navItems.filter((item) => item.href !== "/admin");
+  const safeRedirect = sanitizeRedirectPath(pathname);
+  const loginHref =
+    safeRedirect !== "/"
+      ? `/login?redirect=${encodeURIComponent(safeRedirect)}`
+      : "/login";
+  const registerHref =
+    safeRedirect !== "/"
+      ? `/register?redirect=${encodeURIComponent(safeRedirect)}`
+      : "/register";
 
   return (
     <div className="border-t border-zinc-200 bg-white px-4 py-3 md:hidden dark:border-zinc-800 dark:bg-zinc-950">
+      <div className="mb-2 border-b border-zinc-100 pb-2 dark:border-zinc-900">
+        <BrandLogo variant="full" size="sm" />
+      </div>
       <nav
         aria-label={APP_COPY.nav.mobileAriaLabel}
         className="flex flex-col gap-1"
@@ -97,18 +109,23 @@ export function MobileNav({
             </Button>
           </div>
         ) : (
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => {
-              onClose();
-              onOpenAuthModal();
-            }}
-            className="min-h-11 w-full gap-1.5"
-          >
-            <LogIn className="h-4 w-4" />
-            <span>{APP_COPY.nav.signIn}</span>
-          </Button>
+          <div className="grid grid-cols-2 gap-2">
+            <Link
+              href={registerHref}
+              onClick={onClose}
+              className="flex min-h-11 items-center justify-center rounded-lg border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-800 transition-colors hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-200 dark:hover:bg-zinc-900"
+            >
+              Đăng ký
+            </Link>
+            <Link
+              href={loginHref}
+              onClick={onClose}
+              className="flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-zinc-900 px-3 text-xs font-medium text-white transition-colors hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-zinc-200"
+            >
+              <LogIn className="h-4 w-4" />
+              <span>{APP_COPY.nav.signIn}</span>
+            </Link>
+          </div>
         )}
       </div>
     </div>

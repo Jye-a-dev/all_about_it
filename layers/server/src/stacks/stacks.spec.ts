@@ -1,7 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import {
   BadRequestException,
-  ConflictException,
   type ExecutionContext,
   ForbiddenException,
   NotFoundException,
@@ -19,7 +18,11 @@ import type { EnvConfig } from '../config/env.validation.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { REDIS_CACHE_KEYS } from '../redis/redis.constants.js';
 import type { RedisService } from '../redis/redis.service.js';
-import { CreateTechStackDto, QueryTechStacksDto } from './dto/stacks.dto.js';
+import {
+  CreateTechStackDto,
+  QueryTechStacksDto,
+  UpdateStackDetailDto,
+} from './dto/stacks.dto.js';
 import { StacksController } from './stacks.controller.js';
 import { StacksService } from './stacks.service.js';
 
@@ -53,6 +56,12 @@ function makeStack(overrides: Partial<TechStack> = {}): TechStack {
     stars: 0,
     lastCommitAt: null,
     isStale: false,
+    architectureOverview: null,
+    whenToUse: null,
+    whenToAvoid: null,
+    detailNotes: null,
+    sourceType: 'SHEETS_SYNC',
+    isAdminEdited: false,
     status: TemplateStatus.APPROVED,
     isActive: true,
     createdAt: new Date(),
@@ -222,10 +231,7 @@ describe('StacksController & StacksService', () => {
 
   it('auto-generates kebab-case slug, rejects duplicate slug (409), rejects invalid ports, and invalidates Redis on create/softDelete', async () => {
     const createMock = vi.fn().mockResolvedValue(makeStack({ slug: 'server-tieng-viet' }));
-    const findUniqueMock = vi
-      .fn()
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(makeStack({ slug: 'server-tieng-viet' }));
+    const findUniqueMock = vi.fn();
     const updateMock = vi
       .fn()
       .mockResolvedValue(makeStack({ isActive: false, status: TemplateStatus.ARCHIVED }));
@@ -242,50 +248,45 @@ describe('StacksController & StacksService', () => {
 
     const service = new StacksService(prisma, redis);
 
-    // 1. Create with Vietnamese name -> kebab-case slug
-    const created = await service.create({
-      layer: 'server',
-      name: 'Tiếng Việt',
-      defaultPort: 3000,
+    // 1. POST /api/v1/stacks and DELETE /api/v1/stacks/:id are blocked (403 Forbidden)
+    await expect(service.create()).rejects.toThrow(ForbiddenException);
+    await expect(service.softDelete()).rejects.toThrow(ForbiddenException);
+
+    // 2. UpdateStackDetailDto rejects root fields (name, layer, language, defaultPort, repoUrl)
+    await expect(
+      pipe.transform(
+        { name: 'Hacked', layer: 'client', defaultPort: 5000 },
+        { type: 'body', metatype: UpdateStackDetailDto },
+      ),
+    ).rejects.toThrow(BadRequestException);
+
+    // 3. UpdateStackDetailDto allows detail fields and StacksService.update invalidates Redis
+    const validDetail = (await pipe.transform(
+      {
+        architectureOverview: 'Modular NestJS API',
+        whenToUse: 'Enterprise backend',
+        whenToAvoid: 'Static landing page',
+        detailNotes: 'Requires PostgreSQL + Redis',
+      },
+      { type: 'body', metatype: UpdateStackDetailDto },
+    )) as UpdateStackDetailDto;
+    expect(validDetail).toMatchObject({
+      architectureOverview: 'Modular NestJS API',
+      detailNotes: 'Requires PostgreSQL + Redis',
     });
-    expect(created.slug).toBe('server-tieng-viet');
+
+    findUniqueMock.mockResolvedValueOnce(makeStack());
+    const updated = await service.update(
+      '11111111-1111-4111-8111-111111111111',
+      validDetail,
+    );
+    expect(updated).toBeDefined();
     expect(delMock).toHaveBeenCalledWith(
       REDIS_CACHE_KEYS.TEMPLATES_APPROVED,
       REDIS_CACHE_KEYS.REGISTRY_ACTIVE,
     );
 
-    // 2. Duplicate slug -> 409 Conflict
-    await expect(
-      service.create({
-        layer: 'server',
-        name: 'Tiếng Việt',
-      }),
-    ).rejects.toThrow(ConflictException);
-
-    // 3. Forbidden port 5432 / mismatched layer port -> 400
-    await expect(
-      service.create({
-        layer: 'cli',
-        name: 'My CLI',
-        defaultPort: 5432,
-      }),
-    ).rejects.toThrow(BadRequestException);
-
-    await expect(
-      service.create({
-        layer: 'client',
-        name: 'NextJS',
-        defaultPort: 3000,
-      }),
-    ).rejects.toThrow(BadRequestException);
-
-    // 4. Soft-delete sets isActive=false & status=ARCHIVED
-    findUniqueMock.mockResolvedValueOnce(makeStack());
-    const archived = await service.softDelete('11111111-1111-4111-8111-111111111111');
-    expect(archived.isActive).toBe(false);
-    expect(archived.status).toBe(TemplateStatus.ARCHIVED);
-
-    // 5. Missing ID on findOne -> 404
+    // 4. Missing ID on findOne -> 404
     findUniqueMock.mockResolvedValueOnce(null);
     await expect(service.findOne('missing-slug')).rejects.toThrow(NotFoundException);
   });

@@ -4,7 +4,7 @@ import type { Role } from "@/config/rbac.config";
 import ForbiddenPage from "@/app/403/page";
 import ErrorPage from "@/app/error";
 import NotFound from "@/app/not-found";
-import { AuthModal, Can, RoleGuard } from "@/components/auth";
+import { AuthForm, Can, RoleGuard } from "@/components/auth";
 import { AdminSidebar } from "@/components/layout/admin-sidebar";
 import { Footer } from "@/components/layout/footer";
 import { MinimalShell } from "@/components/layout/minimal-shell";
@@ -123,7 +123,7 @@ describe("RBAC UI & Layout Components", () => {
         </>
       );
 
-      expect(screen.queryByText("Dự án của tôi")).not.toBeInTheDocument();
+      expect(screen.queryByText("Không gian của tôi")).not.toBeInTheDocument();
       expect(screen.queryByText("Admin")).not.toBeInTheDocument();
       expect(screen.queryByText("Kiến trúc 7 tầng")).not.toBeInTheDocument();
       expect(screen.getByText("Tổng quan")).toBeInTheDocument();
@@ -131,7 +131,7 @@ describe("RBAC UI & Layout Components", () => {
       expect(screen.queryByText("allowed-presets")).not.toBeInTheDocument();
     });
 
-    it("shows /presets and hides /admin for MEMBER and CONTRIBUTOR", () => {
+    it("shows /user and hides /admin for MEMBER and CONTRIBUTOR", () => {
       for (const role of ["MEMBER", "CONTRIBUTOR"] as const) {
         setRoleState(role);
         const { unmount } = render(
@@ -143,7 +143,7 @@ describe("RBAC UI & Layout Components", () => {
           </>
         );
 
-        expect(screen.getByText("Dự án của tôi")).toBeInTheDocument();
+        expect(screen.getByText("Không gian của tôi")).toBeInTheDocument();
         expect(screen.queryByText("Admin")).not.toBeInTheDocument();
         expect(screen.queryByText("ADMIN")).not.toBeInTheDocument();
         expect(screen.queryByText("admin-secret")).not.toBeInTheDocument();
@@ -183,7 +183,7 @@ describe("RBAC UI & Layout Components", () => {
         </>
       );
 
-      expect(screen.getByText("Dự án của tôi")).toBeInTheDocument();
+      expect(screen.getByText("Không gian của tôi")).toBeInTheDocument();
       expect(screen.queryByText("ADMIN")).not.toBeInTheDocument();
       expect(screen.getByText("admin-secret")).toBeInTheDocument();
 
@@ -211,8 +211,8 @@ describe("RBAC UI & Layout Components", () => {
       });
     });
 
-    it("redirects GUEST accessing /presets to /401?redirect=%2Fpresets", async () => {
-      mockPathname = "/presets";
+    it("redirects GUEST accessing /user/presets to /401?redirect=%2Fuser%2Fpresets", async () => {
+      mockPathname = "/user/presets";
       setRoleState("GUEST");
       render(
         <RoleGuard minRole="MEMBER" mode="redirect">
@@ -222,7 +222,9 @@ describe("RBAC UI & Layout Components", () => {
 
       expect(screen.queryByText("Presets Content")).not.toBeInTheDocument();
       await waitFor(() => {
-        expect(replaceMock).toHaveBeenCalledWith("/401?redirect=%2Fpresets");
+        expect(replaceMock).toHaveBeenCalledWith(
+          "/401?redirect=%2Fuser%2Fpresets"
+        );
       });
     });
 
@@ -283,13 +285,14 @@ describe("RBAC UI & Layout Components", () => {
     });
   });
 
-  describe("AuthModal 6-character Email OTP flow", () => {
-    it("requests 6-char code and verifies pasted 6-char OTP", async () => {
-      setRoleState("GUEST", false, true);
-      render(<AuthModal />);
+  describe("AuthForm 6-character Email OTP flow", () => {
+    it("requests 6-char code and verifies pasted 6-char OTP with rememberMe", async () => {
+      setRoleState("GUEST", false, false);
+      render(<AuthForm mode="login" />);
 
       expect(screen.getByText("Tiếp tục với GitHub")).toBeInTheDocument();
       expect(screen.getByText("Tiếp tục với Google")).toBeInTheDocument();
+      expect(screen.getByLabelText("Ghi nhớ tài khoản")).toBeChecked();
 
       const emailInput = screen.getByLabelText("Địa chỉ Email");
       fireEvent.change(emailInput, { target: { value: "member@example.com" } });
@@ -314,32 +317,37 @@ describe("RBAC UI & Layout Components", () => {
       await waitFor(() => {
         expect(mockAuthState.verifyEmailOtp).toHaveBeenCalledWith(
           "member@example.com",
-          "K7M9P2"
+          "K7M9P2",
+          { rememberMe: true, displayName: undefined }
         );
       });
     });
   });
 
-  describe("System Error & Status Screens (SCR-13, SCR-14, SCR-16)", () => {
-    it("renders SCR-13 (/403) with role, home CTA, and skill-tree link", () => {
+  describe("System Error & Status Screens (SCR-16, SCR-17, SCR-19)", () => {
+    it("renders SCR-16 (/403) with role, home CTA, and /user link when authenticated", () => {
       setRoleState("MEMBER");
       render(<ForbiddenPage />);
       expect(screen.getByText("HTTP 403")).toBeInTheDocument();
       expect(screen.getByText("MEMBER")).toBeInTheDocument();
       expect(screen.getByText("Quay về Trang chủ").closest("a")).toHaveAttribute("href", "/");
-      expect(screen.getByText("Mở Lộ trình học").closest("a")).toHaveAttribute(
+      expect(screen.getByText("Không gian của tôi").closest("a")).toHaveAttribute(
         "href",
-        "/learn/skill-tree"
+        "/user"
       );
     });
 
-    it("renders SCR-14 (/404) in MinimalShell with 3 navigation shortcuts", () => {
+    it("renders SCR-17 (/404) in MinimalShell with 4 navigation shortcuts", () => {
       render(<NotFound />);
       expect(screen.getByText("HTTP 404")).toBeInTheDocument();
       expect(screen.getByText("Trang chủ").closest("a")).toHaveAttribute("href", "/");
-      expect(screen.getByText("Lộ trình học").closest("a")).toHaveAttribute(
+      expect(screen.getByText("Ngôn ngữ lập trình").closest("a")).toHaveAttribute(
         "href",
-        "/learn/skill-tree"
+        "/programing_language"
+      );
+      expect(screen.getByText("Framework").closest("a")).toHaveAttribute(
+        "href",
+        "/framework"
       );
       expect(screen.getByText("Gợi ý công nghệ").closest("a")).toHaveAttribute(
         "href",

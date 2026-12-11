@@ -7,12 +7,14 @@ import type { AdminDashboardStats } from "@/types/admin";
 
 const mockFetchAdminStats = vi.fn();
 const mockFetchAdminSyncLogById = vi.fn();
+const mockFetchAdminSyncSources = vi.fn();
 const mockTriggerAdminSync = vi.fn();
 const mockTriggerAdminTelemetrySync = vi.fn();
 
 vi.mock("@/lib/admin-api", () => ({
   fetchAdminStats: () => mockFetchAdminStats(),
   fetchAdminSyncLogById: (id: string) => mockFetchAdminSyncLogById(id),
+  fetchAdminSyncSources: () => mockFetchAdminSyncSources(),
   triggerAdminSync: (payload: unknown) => mockTriggerAdminSync(payload),
   triggerAdminTelemetrySync: () => mockTriggerAdminTelemetrySync(),
 }));
@@ -38,6 +40,36 @@ const SAMPLE_STATS: AdminDashboardStats = {
 describe("SCR-07 Admin Dashboard & 1-Way CMS Sync (/admin)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockFetchAdminSyncSources.mockResolvedValue({
+      spreadsheet: {
+        id: "sheet-1",
+        title: "Framework",
+        tabs: [
+          { name: "Client", index: 0 },
+          { name: "Server", index: 1 },
+        ],
+      },
+      drive: {
+        folders: [
+          {
+            key: "knowledge",
+            id: "folder-k",
+            name: "Knowledge",
+            files: [
+              { id: "file-k1", name: "Clean.md", mimeType: "text/markdown" },
+            ],
+          },
+          {
+            key: "programming_language",
+            id: "folder-pl",
+            name: "Programming_Language",
+            files: [
+              { id: "file-pl1", name: "Rust.md", mimeType: "text/markdown" },
+            ],
+          },
+        ],
+      },
+    });
   });
 
   it("opens Diff Preview modal on Sync Now (dryRun first) and only commits dryRun: false on Confirm", async () => {
@@ -98,16 +130,23 @@ describe("SCR-07 Admin Dashboard & 1-Way CMS Sync (/admin)", () => {
       expect(screen.getByText("120")).toBeInTheDocument();
     });
 
+    // Dropdown <select> must be completely removed
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+
     fireEvent.click(
       screen.getByRole("button", { name: ADMIN_COPY.dashboard.sync.syncNowButton })
     );
 
     await waitFor(() => {
       expect(mockTriggerAdminSync).toHaveBeenCalledTimes(1);
-      expect(mockTriggerAdminSync).toHaveBeenCalledWith({
-        source: "all",
-        dryRun: true,
-      });
+      expect(mockTriggerAdminSync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          dryRun: true,
+          sheetTabs: expect.any(Array),
+          driveFolderKeys: ["knowledge", "programming_language"],
+          driveFileIds: [],
+        })
+      );
     });
 
     // Modal opens with Adding tab active by default
@@ -143,10 +182,15 @@ describe("SCR-07 Admin Dashboard & 1-Way CMS Sync (/admin)", () => {
 
     await waitFor(() => {
       expect(mockTriggerAdminSync).toHaveBeenCalledTimes(2);
-      expect(mockTriggerAdminSync).toHaveBeenNthCalledWith(2, {
-        source: "all",
-        dryRun: false,
-      });
+      expect(mockTriggerAdminSync).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({
+          dryRun: false,
+          sheetTabs: expect.any(Array),
+          driveFolderKeys: ["knowledge", "programming_language"],
+          driveFileIds: [],
+        })
+      );
     });
   }, 15000);
 
@@ -279,5 +323,117 @@ describe("SCR-07 Admin Dashboard & 1-Way CMS Sync (/admin)", () => {
       },
       { timeout: 5000 }
     );
+  }, 15000);
+
+  it("allows selecting specific Sheet tabs & Drive files in Sync Popup and sends them on Preview & Confirm", async () => {
+    mockFetchAdminStats.mockResolvedValue(SAMPLE_STATS);
+    mockTriggerAdminSync
+      .mockResolvedValueOnce({
+        versionHash: "dry-partial-1",
+        snapshotId: null,
+        recordsProcessed: 2,
+        durationMs: 45,
+        dryRun: true,
+        diff: {
+          summary: {
+            addedCount: 1,
+            changedCount: 0,
+            removedCount: 0,
+            unchangedCount: 1,
+          },
+          added: [
+            {
+              entityType: "TechStack",
+              slug: "client-react",
+              name: "React",
+              layer: "client",
+            },
+          ],
+          changed: [],
+          removed: [],
+        },
+      })
+      .mockResolvedValueOnce({
+        versionHash: "live-partial-1",
+        snapshotId: "snap-partial-1",
+        recordsProcessed: 2,
+        durationMs: 90,
+        dryRun: false,
+      });
+
+    render(<AdminDashboardPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText("12")).toBeInTheDocument();
+    });
+
+    // Open Sync Popup directly via scope configuration button
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: ADMIN_COPY.dashboard.sync.configureScopeButton,
+      })
+    );
+
+    await waitFor(() => {
+      expect(mockFetchAdminSyncSources).toHaveBeenCalledTimes(1);
+      expect(screen.getByText("Clean.md")).toBeInTheDocument();
+    });
+
+    // Clear all -> Preview & Confirm buttons must be disabled and warning shown
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: ADMIN_COPY.dashboard.sync.diffModal.clearAllButton,
+      })
+    );
+    expect(
+      screen.getByText(ADMIN_COPY.dashboard.sync.diffModal.emptySelectionWarning)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: ADMIN_COPY.dashboard.sync.diffModal.previewDiffButton,
+      })
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", {
+        name: ADMIN_COPY.dashboard.sync.diffModal.confirmButton,
+      })
+    ).toBeDisabled();
+
+    // Select 'Client' tab and specific Drive file 'Clean.md'
+    fireEvent.click(screen.getByLabelText("Client"));
+    fireEvent.click(screen.getByLabelText("Clean.md"));
+
+    // Preview Diff sends selected sheetTabs & driveFileIds
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: ADMIN_COPY.dashboard.sync.diffModal.previewDiffButton,
+      })
+    );
+
+    await waitFor(() => {
+      expect(mockTriggerAdminSync).toHaveBeenCalledWith({
+        dryRun: true,
+        sheetTabs: ["Client"],
+        driveFolderKeys: ["knowledge"],
+        driveFileIds: [],
+      });
+      expect(screen.getByText("React")).toBeInTheDocument();
+    });
+
+    // Confirm Sync sends the exact same selection with dryRun: false
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: ADMIN_COPY.dashboard.sync.diffModal.confirmButton,
+      })
+    );
+
+    await waitFor(() => {
+      expect(mockTriggerAdminSync).toHaveBeenNthCalledWith(2, {
+        dryRun: false,
+        sheetTabs: ["Client"],
+        driveFolderKeys: ["knowledge"],
+        driveFileIds: [],
+      });
+    });
   }, 15000);
 });

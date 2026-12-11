@@ -179,6 +179,18 @@ describe('validateEnv', () => {
       expect(message).toContain('DEV_ADMIN_PASSWORD');
       expect(message).not.toContain(secretPassword);
     }
+
+    try {
+      validateEnv({
+        ...baseProdEnv,
+        DEV_BASIC_PASSWORD: secretPassword,
+      });
+      expect.unreachable('Expected validateEnv to fail fast for DEV_BASIC_PASSWORD in production');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      expect(message).toContain('DEV_BASIC_PASSWORD');
+      expect(message).not.toContain(secretPassword);
+    }
   });
 
   it('disables Swagger by default in production unless ENABLE_SWAGGER=true', () => {

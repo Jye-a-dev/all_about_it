@@ -60,10 +60,12 @@ describe("Portal Landing Page (/)", () => {
 
     const skillTreeLinks = screen
       .getAllByRole("link")
-      .filter((link) => link.getAttribute("href") === "/learn/skill-tree");
+      .filter((link) => link.getAttribute("href") === "/programing_language");
     const calculatorLinks = screen
       .getAllByRole("link")
-      .filter((link) => link.getAttribute("href") === "/calculator");
+      .filter((link) =>
+        (link.getAttribute("href") ?? "").startsWith("/calculator")
+      );
 
     expect(skillTreeLinks.length).toBeGreaterThanOrEqual(2);
     expect(calculatorLinks.length).toBeGreaterThanOrEqual(2);
@@ -81,7 +83,7 @@ describe("Portal Landing Page (/)", () => {
       ).toHaveTextContent(firstGoal.guidance);
       expect(
         screen.getByRole("link", { name: firstGoal.ctaLabel })
-      ).toHaveAttribute("href", "/learn/skill-tree");
+      ).toHaveAttribute("href", "/programing_language");
 
       for (const goal of GOAL_NAVIGATOR_COPY.goals.slice(1)) {
         fireEvent.click(
@@ -94,8 +96,8 @@ describe("Portal Landing Page (/)", () => {
         });
         expect(panel).toHaveTextContent(goal.guidance);
         expect(
-          screen.getByRole("link", { name: goal.ctaLabel })
-        ).toHaveAttribute("href", "/calculator");
+          screen.getByRole("link", { name: goal.ctaLabel }).getAttribute("href")
+        ).toMatch(/^\/calculator/);
       }
     });
   });

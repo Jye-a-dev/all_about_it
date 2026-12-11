@@ -220,6 +220,80 @@ export class CreateTechStackDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'Architecture overview and role (Tổng quan & Vai trò kiến trúc)',
+  })
+  @IsOptional()
+  @Transform(trimString)
+  @IsString()
+  @MaxLength(4000)
+  architectureOverview?: string | null;
+
+  @ApiPropertyOptional({
+    description: 'Guidance on when to use this framework (Khi nào nên dùng)',
+  })
+  @IsOptional()
+  @Transform(trimString)
+  @IsString()
+  @MaxLength(4000)
+  whenToUse?: string | null;
+
+  @ApiPropertyOptional({
+    description: 'Guidance on when to avoid this framework (Khi nào nên tránh)',
+  })
+  @IsOptional()
+  @Transform(trimString)
+  @IsString()
+  @MaxLength(4000)
+  whenToAvoid?: string | null;
+
+  @ApiPropertyOptional({
+    description: 'Additional technical notes or implementation details (Lưu ý kỹ thuật bổ sung)',
+  })
+  @IsOptional()
+  @Transform(trimString)
+  @IsString()
+  @MaxLength(4000)
+  detailNotes?: string | null;
 }
 
 export class UpdateTechStackDto extends PartialType(CreateTechStackDto) {}
+
+export class UpdateStackDetailDto {
+  @ApiPropertyOptional({
+    description: 'Architecture overview and role (Tổng quan & Vai trò kiến trúc)',
+  })
+  @IsOptional()
+  @Transform(trimString)
+  @IsString()
+  @MaxLength(4000)
+  architectureOverview?: string | null;
+
+  @ApiPropertyOptional({
+    description: 'Guidance on when to use this framework (Khi nào nên dùng)',
+  })
+  @IsOptional()
+  @Transform(trimString)
+  @IsString()
+  @MaxLength(4000)
+  whenToUse?: string | null;
+
+  @ApiPropertyOptional({
+    description: 'Guidance on when to avoid this framework (Khi nào nên tránh)',
+  })
+  @IsOptional()
+  @Transform(trimString)
+  @IsString()
+  @MaxLength(4000)
+  whenToAvoid?: string | null;
+
+  @ApiPropertyOptional({
+    description: 'Additional technical notes or implementation details (Lưu ý kỹ thuật bổ sung)',
+  })
+  @IsOptional()
+  @Transform(trimString)
+  @IsString()
+  @MaxLength(4000)
+  detailNotes?: string | null;
+}

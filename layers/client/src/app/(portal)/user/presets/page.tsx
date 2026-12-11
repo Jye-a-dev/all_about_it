@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   BookmarkCheck,
@@ -18,10 +18,12 @@ import {
 } from "lucide-react";
 import { RoleGuard } from "@/components/auth";
 import { Button } from "@/components/ui/button";
+import { CustomSelect } from "@/components/ui/custom-select";
 import { Input } from "@/components/ui/input";
 import { PRESETS_COPY } from "@/constants/copy";
 import { useDebounce } from "@/hooks/useDebounce";
 import { ApiError } from "@/lib/api-client";
+import { useWorkbenchStagger } from "@/lib/motion";
 import {
   deletePreset,
   fetchMyPresets,
@@ -63,7 +65,8 @@ function formatPresetError(err: unknown, fallback: string): string {
   return fallback;
 }
 
-export default function PresetsPage() {
+export default function UserPresetsPage() {
+  const containerRef = useRef<HTMLElement>(null);
   const [presets, setPresets] = useState<PresetRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -120,6 +123,12 @@ export default function PresetsPage() {
     };
   }, [debouncedSearch, scaleFilter]);
 
+  useWorkbenchStagger(containerRef, "[data-preset-card]", [
+    isLoading,
+    presets.length,
+    scaleFilter,
+  ]);
+
   const handleCopyEnv = async (preset: PresetRecord) => {
     const content = preset.generatedEnv?.trim() || PRESETS_COPY.detailDrawer.noEnvFallback;
     try {
@@ -173,7 +182,7 @@ export default function PresetsPage() {
 
   return (
     <RoleGuard minRole="MEMBER" mode="redirect">
-      <section className="mx-auto max-w-6xl space-y-6 px-4 py-10 sm:px-6">
+      <section ref={containerRef} className="space-y-6">
         <header className="workbench-reveal rounded-2xl border border-zinc-200 bg-white p-6 shadow-xs sm:p-8 dark:border-zinc-800 dark:bg-zinc-900">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div>
@@ -208,19 +217,19 @@ export default function PresetsPage() {
               />
             </div>
 
-            <select
+            <CustomSelect
               value={scaleFilter}
-              onChange={(e) => setScaleFilter(e.target.value as CalculatorScale | "")}
-              aria-label={PRESETS_COPY.scaleFilterAriaLabel}
-              className="h-10 min-w-[180px] rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
-            >
-              <option value="">{PRESETS_COPY.allScalesLabel}</option>
-              {SCALES.map((scale) => (
-                <option key={scale} value={scale}>
-                  {scale}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setScaleFilter(val as CalculatorScale | "")}
+              ariaLabel={PRESETS_COPY.scaleFilterAriaLabel}
+              placeholder={PRESETS_COPY.allScalesLabel}
+              searchable={false}
+              options={[
+                { value: "", label: PRESETS_COPY.allScalesLabel },
+                ...SCALES.map((scale) => ({ value: scale, label: scale })),
+              ]}
+              className="sm:w-48"
+              triggerClassName="min-h-11"
+            />
           </div>
         </header>
 
@@ -302,7 +311,8 @@ export default function PresetsPage() {
               return (
                 <article
                   key={preset.id}
-                  className="workbench-card-interactive flex flex-col justify-between rounded-2xl border border-zinc-200 bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900"
+                  data-preset-card=""
+                  className="workbench-card-interactive workbench-spotlight flex flex-col justify-between rounded-2xl border border-zinc-200 bg-white p-5 shadow-xs dark:border-zinc-800 dark:bg-zinc-900"
                 >
                   <div>
                     <div className="flex items-start justify-between gap-3">
@@ -371,10 +381,10 @@ export default function PresetsPage() {
                         variant="outline"
                         size="sm"
                         onClick={() => void handleCopyEnv(preset)}
-                        className="min-h-[38px] gap-1.5"
+                        className="min-h-[44px] gap-1.5"
                       >
                         {copiedId === preset.id ? (
-                          <Check className="h-3.5 w-3.5" />
+                          <Check className="h-3.5 w-3.5 text-emerald-500" />
                         ) : (
                           <Copy className="h-3.5 w-3.5" />
                         )}
@@ -390,7 +400,7 @@ export default function PresetsPage() {
                         variant="outline"
                         size="sm"
                         onClick={() => setSelectedDetail(preset)}
-                        className="min-h-[38px] gap-1.5"
+                        className="min-h-[44px] gap-1.5"
                       >
                         <Eye className="h-3.5 w-3.5" />
                         <span>{PRESETS_COPY.viewDetailsLabel}</span>
@@ -405,7 +415,7 @@ export default function PresetsPage() {
                           setEditingPreset(preset);
                         }}
                         aria-label={`${PRESETS_COPY.editLabel} ${preset.title}`}
-                        className="min-h-[38px] gap-1"
+                        className="min-h-[44px] gap-1"
                       >
                         <Pencil className="h-3.5 w-3.5" />
                         <span>{PRESETS_COPY.editLabel}</span>
@@ -420,7 +430,7 @@ export default function PresetsPage() {
                           setDeletingPreset(preset);
                         }}
                         aria-label={`${PRESETS_COPY.deleteLabel} ${preset.title}`}
-                        className="min-h-[38px] gap-1 text-red-600 hover:bg-red-50 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-950/50"
+                        className="min-h-[44px] gap-1 text-red-600 hover:bg-red-50 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-950/50"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                         <span>{PRESETS_COPY.deleteLabel}</span>

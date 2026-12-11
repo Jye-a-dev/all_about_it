@@ -13,13 +13,19 @@ import {
   Play,
   RefreshCw,
   ShieldCheck,
+  SlidersHorizontal,
   Users,
 } from "lucide-react";
+import {
+  DEFAULT_FRAMEWORK_SHEET_TABS,
+  type CmsSyncScopeSelection,
+} from "@/components/admin/cms-sync-preview-modal";
 import { Button } from "@/components/ui/button";
 import { ADMIN_COPY } from "@/constants/copy";
 import {
   fetchAdminStats,
   fetchAdminSyncLogById,
+  fetchAdminSyncSources,
   triggerAdminSync,
   triggerAdminTelemetrySync,
 } from "@/lib/admin-api";
@@ -28,7 +34,7 @@ import type {
   AdminDashboardStats,
   CmsValidationErrorDetail,
   SyncExecutionResponse,
-  SyncSourceScope,
+  SyncSourcesResponse,
 } from "@/types/admin";
 
 const CmsSyncPreviewModal = dynamic(
@@ -63,14 +69,23 @@ export default function AdminDashboardPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const [sourceScope, setSourceScope] = useState<SyncSourceScope>("all");
   const [syncingMode, setSyncingMode] = useState<"dry" | "live" | null>(null);
+  const [isPreviewingInModal, setIsPreviewingInModal] = useState(false);
   const [syncResult, setSyncResult] = useState<SyncExecutionResponse | null>(null);
   const [syncErrorMsg, setSyncErrorMsg] = useState<string | null>(null);
   const [validationErrors, setValidationErrors] = useState<CmsValidationErrorDetail[]>([]);
   const [previewResult, setPreviewResult] = useState<SyncExecutionResponse | null>(null);
   const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false);
   const [syncProgressMsg, setSyncProgressMsg] = useState<string | null>(null);
+  const [syncSources, setSyncSources] = useState<SyncSourcesResponse | null>(null);
+  const [isLoadingSources, setIsLoadingSources] = useState(false);
+  const [sourcesFallback, setSourcesFallback] = useState(false);
+  const [hasCustomizedScope, setHasCustomizedScope] = useState(false);
+  const [syncSelection, setSyncSelection] = useState<CmsSyncScopeSelection>({
+    sheetTabs: [...DEFAULT_FRAMEWORK_SHEET_TABS],
+    driveFolderKeys: ["knowledge", "programming_language"],
+    driveFileIds: [],
+  });
   const isMountedRef = useRef(true);
 
   useEffect(() => {
@@ -125,17 +140,82 @@ export default function AdminDashboardPage() {
     };
   }, []);
 
+  const ensureSyncSourcesLoaded = useCallback(async () => {
+    if (syncSources || isLoadingSources) return;
+    setIsLoadingSources(true);
+    setSourcesFallback(false);
+    try {
+      const sources = await fetchAdminSyncSources();
+      if (!isMountedRef.current) return;
+      setSyncSources(sources);
+      if (!hasCustomizedScope && sources.spreadsheet.tabs.length > 0) {
+        setSyncSelection((prev) => ({
+          ...prev,
+          sheetTabs: sources.spreadsheet.tabs.map((t) => t.name),
+        }));
+      }
+    } catch {
+      if (!isMountedRef.current) return;
+      setSourcesFallback(true);
+    } finally {
+      if (isMountedRef.current) {
+        setIsLoadingSources(false);
+      }
+    }
+  }, [syncSources, isLoadingSources, hasCustomizedScope]);
+
+  const handleOpenScopeModal = () => {
+    setIsPreviewModalOpen(true);
+    void ensureSyncSourcesLoaded();
+  };
+
+  const handlePreviewDiffInModal = async () => {
+    setIsPreviewingInModal(true);
+    setSyncErrorMsg(null);
+    setValidationErrors([]);
+    try {
+      const result = await triggerAdminSync({
+        dryRun: true,
+        sheetTabs: syncSelection.sheetTabs,
+        driveFolderKeys: syncSelection.driveFolderKeys,
+        driveFileIds: syncSelection.driveFileIds,
+      });
+      if ("versionHash" in result) {
+        setPreviewResult(result);
+      }
+    } catch (err) {
+      const details = extract422Errors(err);
+      if (details.length > 0) {
+        setValidationErrors(details);
+        setSyncErrorMsg(ADMIN_COPY.dashboard.sync.error422Title);
+      } else {
+        setSyncErrorMsg(
+          err instanceof Error && err.message
+            ? err.message
+            : ADMIN_COPY.dashboard.sync.errorFallback
+        );
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setIsPreviewingInModal(false);
+      }
+    }
+  };
+
   const handlePreviewSync = async (mode: "dry" | "live") => {
     setSyncingMode(mode);
     setSyncResult(null);
     setSyncErrorMsg(null);
     setValidationErrors([]);
     setPreviewResult(null);
+    void ensureSyncSourcesLoaded();
 
     try {
       const result = await triggerAdminSync({
-        source: sourceScope,
         dryRun: true,
+        sheetTabs: syncSelection.sheetTabs,
+        driveFolderKeys: syncSelection.driveFolderKeys,
+        driveFileIds: syncSelection.driveFileIds,
       });
       if ("versionHash" in result) {
         setPreviewResult(result);
@@ -172,8 +252,10 @@ export default function AdminDashboardPage() {
 
     try {
       const result = await triggerAdminSync({
-        source: sourceScope,
         dryRun: false,
+        sheetTabs: syncSelection.sheetTabs,
+        driveFolderKeys: syncSelection.driveFolderKeys,
+        driveFileIds: syncSelection.driveFileIds,
       });
 
       if ("syncLogId" in result) {
@@ -439,24 +521,26 @@ export default function AdminDashboardPage() {
           {ADMIN_COPY.dashboard.sync.readonlyNotice}
         </p>
 
-        <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-end">
-          <div className="min-w-60">
-            <label
-              htmlFor="cms-sync-source"
-              className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
-            >
+        <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-xs dark:border-zinc-800 dark:bg-zinc-950">
+            <p className="font-medium text-zinc-700 dark:text-zinc-300">
               {ADMIN_COPY.dashboard.sync.sourceLabel}
-            </label>
-            <select
-              id="cms-sync-source"
-              value={sourceScope}
-              onChange={(e) => setSourceScope(e.target.value as SyncSourceScope)}
-              className="h-11 w-full rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100"
-            >
-              <option value="all">{ADMIN_COPY.dashboard.sync.sourceOptions.all}</option>
-              <option value="sheets">{ADMIN_COPY.dashboard.sync.sourceOptions.sheets}</option>
-              <option value="drive">{ADMIN_COPY.dashboard.sync.sourceOptions.drive}</option>
-            </select>
+            </p>
+            <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[11px] text-zinc-600 dark:text-zinc-400">
+              <span className="rounded bg-zinc-200/70 px-2 py-0.5 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200">
+                {syncSelection.sheetTabs.length} {ADMIN_COPY.dashboard.sync.scopeSelectedTabsLabel}
+              </span>
+              <span className="rounded bg-zinc-200/70 px-2 py-0.5 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200">
+                {syncSelection.driveFolderKeys.length}{" "}
+                {ADMIN_COPY.dashboard.sync.scopeSelectedFoldersLabel}
+              </span>
+              {syncSelection.driveFileIds.length > 0 ? (
+                <span className="rounded bg-zinc-200/70 px-2 py-0.5 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200">
+                  {syncSelection.driveFileIds.length}{" "}
+                  {ADMIN_COPY.dashboard.sync.scopeSelectedFilesLabel}
+                </span>
+              ) : null}
+            </div>
           </div>
 
           <div className="flex flex-wrap gap-3">
@@ -464,6 +548,22 @@ export default function AdminDashboardPage() {
               type="button"
               variant="outline"
               disabled={syncingMode !== null}
+              onClick={handleOpenScopeModal}
+              className="min-h-11 gap-2"
+            >
+              <SlidersHorizontal className="h-4 w-4" />
+              <span>{ADMIN_COPY.dashboard.sync.configureScopeButton}</span>
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              disabled={
+                syncingMode !== null ||
+                (syncSelection.sheetTabs.length === 0 &&
+                  syncSelection.driveFolderKeys.length === 0 &&
+                  syncSelection.driveFileIds.length === 0)
+              }
               onClick={() => void handlePreviewSync("dry")}
               className="min-h-11 gap-2"
             >
@@ -478,7 +578,12 @@ export default function AdminDashboardPage() {
             <Button
               type="button"
               variant="primary"
-              disabled={syncingMode !== null}
+              disabled={
+                syncingMode !== null ||
+                (syncSelection.sheetTabs.length === 0 &&
+                  syncSelection.driveFolderKeys.length === 0 &&
+                  syncSelection.driveFileIds.length === 0)
+              }
               onClick={() => void handlePreviewSync("live")}
               className="min-h-11 gap-2"
             >
@@ -627,8 +732,18 @@ export default function AdminDashboardPage() {
         previewResult={previewResult}
         validationErrors={validationErrors}
         isConfirming={syncingMode === "live"}
+        isPreviewing={isPreviewingInModal}
         syncProgressMessage={syncProgressMsg}
         syncErrorMessage={syncErrorMsg}
+        sources={syncSources}
+        isLoadingSources={isLoadingSources}
+        sourcesFallback={sourcesFallback}
+        selection={syncSelection}
+        onSelectionChange={(next) => {
+          setHasCustomizedScope(true);
+          setSyncSelection(next);
+        }}
+        onPreviewDiff={() => void handlePreviewDiffInModal()}
         onConfirm={() => void handleConfirmLiveSync()}
         onClose={() => setIsPreviewModalOpen(false)}
       />

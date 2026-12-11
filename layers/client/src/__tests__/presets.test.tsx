@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import PresetsPage from "@/app/(portal)/presets/page";
+import PresetsPage from "@/app/(portal)/user/presets/page";
 import { PRESETS_COPY } from "@/constants/copy";
 import { ApiError } from "@/lib/api-client";
 import type { PresetRecord } from "@/types/calculator";
@@ -35,7 +35,7 @@ const SAMPLE_PRESET: PresetRecord = {
   updatedAt: "2026-12-10T00:00:00.000Z",
 };
 
-describe("SCR-04 My Presets (/presets)", () => {
+describe("SCR-06 My Presets (/user/presets)", () => {
   const writeTextMock = vi.fn().mockResolvedValue(undefined);
 
   beforeEach(() => {

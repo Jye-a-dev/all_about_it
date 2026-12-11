@@ -5,6 +5,7 @@ import {
   Get,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Put,
   Query,
@@ -20,9 +21,8 @@ import { Role, type TechStack } from '@prisma/client';
 import { Public } from '../auth/decorators/public.decorator.js';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import {
-  CreateTechStackDto,
   QueryTechStacksDto,
-  UpdateTechStackDto,
+  UpdateStackDetailDto,
 } from './dto/stacks.dto.js';
 import { type PaginatedStacksResult, StacksService } from './stacks.service.js';
 
@@ -52,30 +52,26 @@ export class StacksController {
   @ApiBearerAuth('access-token')
   @Roles(Role.ADMIN)
   @Post()
-  @ApiOperation({ summary: 'Create a new tech stack in PostgreSQL (Admin only)' })
-  @ApiResponse({ status: 201, description: 'TechStack created' })
-  @ApiResponse({ status: 400, description: 'Validation error (invalid port, repoUrl, or layer)' })
-  @ApiResponse({ status: 401, description: 'Unauthorized' })
-  @ApiResponse({ status: 403, description: 'Forbidden (Admin role required)' })
-  @ApiResponse({ status: 409, description: 'Conflict (slug already exists)' })
-  async create(@Body() dto: CreateTechStackDto): Promise<TechStack> {
-    return this.stacksService.create(dto);
+  @ApiOperation({ summary: 'Blocked: TechStacks are managed in Google Sheets (Admin only)' })
+  @ApiResponse({ status: 403, description: 'Forbidden (Managed in Google Sheets)' })
+  async create(): Promise<TechStack> {
+    return this.stacksService.create();
   }
 
   @ApiBearerAuth('access-token')
   @Roles(Role.ADMIN)
   @Put(':id')
-  @ApiOperation({ summary: 'Update an existing tech stack in PostgreSQL (Admin only)' })
+  @Patch(':id')
+  @ApiOperation({ summary: 'Update extended detail fields for a tech stack (Admin only)' })
   @ApiParam({ name: 'id', description: 'TechStack UUID' })
-  @ApiResponse({ status: 200, description: 'TechStack updated' })
-  @ApiResponse({ status: 400, description: 'Validation error' })
+  @ApiResponse({ status: 200, description: 'TechStack detail updated' })
+  @ApiResponse({ status: 400, description: 'Validation error (root fields are locked)' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   @ApiResponse({ status: 403, description: 'Forbidden (Admin role required)' })
   @ApiResponse({ status: 404, description: 'TechStack not found' })
-  @ApiResponse({ status: 409, description: 'Conflict (slug already exists)' })
   async update(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: UpdateTechStackDto,
+    @Body() dto: UpdateStackDetailDto,
   ): Promise<TechStack> {
     return this.stacksService.update(id, dto);
   }
@@ -83,13 +79,9 @@ export class StacksController {
   @ApiBearerAuth('access-token')
   @Roles(Role.ADMIN)
   @Delete(':id')
-  @ApiOperation({ summary: 'Soft-delete (archive) a tech stack in PostgreSQL (Admin only)' })
-  @ApiParam({ name: 'id', description: 'TechStack UUID' })
-  @ApiResponse({ status: 200, description: 'TechStack archived (isActive=false)' })
-  @ApiResponse({ status: 401, description: 'Unauthorized' })
-  @ApiResponse({ status: 403, description: 'Forbidden (Admin role required)' })
-  @ApiResponse({ status: 404, description: 'TechStack not found' })
-  async remove(@Param('id', ParseUUIDPipe) id: string): Promise<TechStack> {
-    return this.stacksService.softDelete(id);
+  @ApiOperation({ summary: 'Blocked: TechStacks are managed in Google Sheets (Admin only)' })
+  @ApiResponse({ status: 403, description: 'Forbidden (Managed in Google Sheets)' })
+  async remove(): Promise<TechStack> {
+    return this.stacksService.softDelete();
   }
 }

@@ -364,4 +364,178 @@ describe('CmsSyncService (Diff Preview & Transaction Resilience)', () => {
       }) as unknown,
     });
   });
+
+  it('scopes diff and deactivation strictly to selected sheetTabs and driveFileIds during partial sync', async () => {
+    const partialPayload: ValidatedRegistryPayload = {
+      version: '1.0.0',
+      generatedAt: '2026-12-11T00:00:00.000Z',
+      techStacks: [
+        {
+          slug: 'client-react',
+          layer: 'client',
+          name: 'React',
+          language: 'TypeScript',
+          repoUrl: 'https://github.com/facebook/react',
+          defaultPort: 5000,
+          byColor: 'Blue',
+          archType: 'SPA',
+          scaleTags: ['Start Up'],
+          ratingScore: 9.5,
+          comment: null,
+        },
+      ],
+      combinations: [],
+      note: { colors: [], terms: [] },
+      tutorial: [],
+      calculator: [],
+      skillsTree: [
+        {
+          slug: 'knowledge-clean-arch',
+          pillar: 'Knowledge',
+          category: 'Architecture',
+          title: 'Clean Architecture',
+          byColor: 'Blue',
+          sourcePath: 'Knowledge/Architecture/Clean.md',
+          contentMd: '# Clean Architecture',
+          sortOrder: 1,
+        },
+      ],
+    };
+
+    const fetchAllMock = vi.fn().mockResolvedValue(emptyExtraction);
+    const connector = {
+      fetchAll: fetchAllMock,
+    } as unknown as GoogleWorkspaceConnector;
+    const validator = {
+      validateAndNormalize: vi.fn().mockReturnValue(partialPayload),
+    } as unknown as CmsValidatorService;
+
+    const techStackUpdateManyMock = vi.fn().mockResolvedValue({ count: 1 });
+    const prisma = {
+      techStack: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            slug: 'client-legacy',
+            layer: 'client',
+            name: 'Legacy Client',
+            language: 'JavaScript',
+            repoUrl: null,
+            defaultPort: 5000,
+            byColor: null,
+            archType: null,
+            scaleTags: [],
+            ratingScore: 5.0,
+          },
+          {
+            slug: 'server-express',
+            layer: 'server',
+            name: 'Express',
+            language: 'JavaScript',
+            repoUrl: null,
+            defaultPort: 3000,
+            byColor: null,
+            archType: null,
+            scaleTags: [],
+            ratingScore: 7.0,
+          },
+        ]),
+        upsert: vi.fn().mockResolvedValue({}),
+        updateMany: techStackUpdateManyMock,
+      },
+      skillNode: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            slug: 'knowledge-clean-arch',
+            pillar: 'Knowledge',
+            category: 'Architecture',
+            title: 'Clean Architecture',
+            byColor: 'Blue',
+            sourcePath: 'Knowledge/Architecture/Clean.md',
+            contentMd: '# Clean Architecture',
+            sortOrder: 1,
+          },
+          {
+            slug: 'proglang-rust-intro',
+            pillar: 'Programming_Language',
+            category: 'Rust',
+            title: 'Rust Intro',
+            byColor: 'Orange',
+            sourcePath: 'Programming_Language/Rust/Intro.md',
+            contentMd: '# Rust',
+            sortOrder: 1,
+          },
+        ]),
+        upsert: vi.fn().mockResolvedValue({}),
+      },
+      registrySnapshot: {
+        findFirst: vi.fn().mockResolvedValue(null),
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+        upsert: vi.fn().mockResolvedValue({ id: 'snap-partial-1' }),
+      },
+      syncLog: {
+        create: vi.fn().mockResolvedValue({ id: 'log-partial-1' }),
+      },
+      $transaction: vi.fn((cb: (tx: unknown) => Promise<unknown>) => cb(prisma)),
+    } as unknown as PrismaService;
+
+    const redisService = {
+      setJson: vi.fn().mockResolvedValue(undefined),
+      delByPrefix: vi.fn().mockResolvedValue(undefined),
+    } as unknown as RedisService;
+    const configService = { get: vi.fn().mockReturnValue(false) } as unknown as ConfigService<EnvConfig, true>;
+    const queue = {} as Queue<CmsSyncJobData>;
+
+    const service = new CmsSyncService(
+      connector,
+      validator,
+      prisma,
+      redisService,
+      configService,
+      queue,
+    );
+
+    const dryResult = await service.syncAll({
+      dryRun: true,
+      sheetTabs: ['Client'],
+      driveFolderKeys: [],
+      driveFileIds: ['file-clean-arch'],
+    });
+
+    expect(fetchAllMock).toHaveBeenCalledWith(
+      expect.any(Object),
+      {
+        sheetTabs: ['Client'],
+        driveFolderKeys: [],
+        driveFileIds: ['file-clean-arch'],
+      },
+    );
+    // Only client-legacy (inside selected 'Client' tab) is marked Removing;
+    // server-express and proglang-rust-intro MUST NOT be marked Removing!
+    expect(dryResult.diff?.removed).toEqual([
+      {
+        entityType: 'TechStack',
+        slug: 'client-legacy',
+        name: 'Legacy Client',
+        layer: 'client',
+      },
+    ]);
+
+    await service.syncAll({
+      dryRun: false,
+      triggeredById: 'admin-1',
+      sheetTabs: ['Client'],
+      driveFolderKeys: [],
+      driveFileIds: ['file-clean-arch'],
+    });
+
+    expect(techStackUpdateManyMock).toHaveBeenCalledWith({
+      where: {
+        layer: { in: ['client'] },
+        slug: { notIn: ['client-react'] },
+        sourceType: { not: 'MANUAL' },
+        isActive: true,
+      },
+      data: { isActive: false },
+    });
+  });
 });

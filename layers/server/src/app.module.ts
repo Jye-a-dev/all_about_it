@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { createObserveModule } from '@nestjs/observe';
+import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
 import { AdminModule } from './admin/admin.module.js';
@@ -11,6 +12,7 @@ import { JwtAuthGuard } from './auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from './auth/guards/roles.guard.js';
 import { CalculatorModule } from './calculator/calculator.module.js';
 import { CmsModule } from './cms/cms.module.js';
+import { ExportModule } from './export/export.module.js';
 import { buildPinoHttpOptions } from './common/observability/observability.config.js';
 import { AppThrottlerGuard } from './common/throttler/app-throttler.guard.js';
 import { RedisThrottlerStorage } from './common/throttler/redis-throttler.storage.js';
@@ -68,6 +70,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
       appSecret: process.env.OBSERVE_APP_SECRET ?? 'YOUR_APP_SECRET',
       serviceId: 'nest_template',
     }),
+    ScheduleModule.forRoot(),
     PrismaModule,
     RedisModule,
     QueueModule,
@@ -77,6 +80,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     CalculatorModule,
     StacksModule,
     PresetsModule,
+    ExportModule,
     HealthModule,
     SkillsModule,
   ],

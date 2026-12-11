@@ -83,7 +83,7 @@ export class AdminController {
     return this.adminService.getDashboardStats();
   }
 
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
   @Post('telemetry/sync')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Sync GitHub repository telemetry (stars, lastCommitAt, isStale) for active TechStacks (Admin only)' })

@@ -22,7 +22,7 @@ import {
   setStoredTokens,
   setUnauthorizedHandler,
 } from "@/lib/api-client";
-import { sanitizeRedirectPath } from "@/lib/redirect";
+import { sanitizeRedirectPath } from "@/lib/security-guard";
 import type {
   AuthTokenPair,
   AuthTokensResponse,
@@ -35,17 +35,19 @@ export interface AuthContextValue {
   role: Role;
   isAuthenticated: boolean;
   isLoading: boolean;
-  isAuthModalOpen: boolean;
-  authModalRedirect?: string;
   openAuthModal: (redirectPath?: string) => void;
-  closeAuthModal: () => void;
-  loginWithGitHub: (redirectPath?: string) => void;
-  loginWithGoogle: (redirectPath?: string) => void;
+  loginWithGitHub: (redirectPath?: string, rememberMe?: boolean) => void;
+  loginWithGoogle: (redirectPath?: string, rememberMe?: boolean) => void;
   requestEmailOtp: (email: string) => Promise<EmailOtpRequestResponse>;
-  verifyEmailOtp: (email: string, code: string) => Promise<SanitizedUser>;
+  verifyEmailOtp: (
+    email: string,
+    code: string,
+    options?: { rememberMe?: boolean; displayName?: string }
+  ) => Promise<SanitizedUser>;
   loginWithDevUsername: (username: string) => Promise<SanitizedUser>;
   setSessionFromTokens: (
-    tokens: AuthTokenPair
+    tokens: AuthTokenPair,
+    rememberMe?: boolean
   ) => Promise<SanitizedUser | null>;
   logout: () => Promise<void>;
   refreshSession: () => Promise<SanitizedUser | null>;
@@ -85,20 +87,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const [user, setUser] = useState<SanitizedUser | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
-  const [authModalRedirect, setAuthModalRedirect] = useState<
-    string | undefined
-  >(undefined);
 
-  const openAuthModal = useCallback((redirectPath?: string) => {
-    setAuthModalRedirect(redirectPath);
-    setIsAuthModalOpen(true);
-  }, []);
-
-  const closeAuthModal = useCallback(() => {
-    setIsAuthModalOpen(false);
-    setAuthModalRedirect(undefined);
-  }, []);
+  const openAuthModal = useCallback(
+    (redirectPath?: string) => {
+      const target = sanitizeRedirectPath(redirectPath ?? pathname);
+      const query = target !== "/" ? `?redirect=${encodeURIComponent(target)}` : "";
+      router.push(`/login${query}`);
+    },
+    [pathname, router]
+  );
 
   const refreshSession = useCallback(async (): Promise<SanitizedUser | null> => {
     setIsLoading(true);
@@ -124,7 +121,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUnauthorizedHandler(() => {
       setUser(null);
       if (!isCallbackRoute && !canAccessRoute("GUEST", pathname)) {
-        router.replace(`/401?redirect=${encodeURIComponent(pathname)}`);
+        const safeTarget = sanitizeRedirectPath(pathname);
+        router.replace(`/401?redirect=${encodeURIComponent(safeTarget)}`);
       }
     });
 
@@ -170,25 +168,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [pathname, router]);
 
-  const loginWithGitHub = useCallback((redirectPath?: string) => {
-    if (typeof window !== "undefined") {
-      const target = sanitizeRedirectPath(redirectPath);
-      const query = new URLSearchParams({ redirect: target }).toString();
-      // /api/v1/auth/github is a backend 302 OAuth redirect, not a Next.js route
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-      window.location.href = `/api/v1/auth/github?${query}`;
-    }
-  }, []);
+  const loginWithGitHub = useCallback(
+    (redirectPath?: string, rememberMe = true) => {
+      if (typeof window !== "undefined") {
+        const target = sanitizeRedirectPath(redirectPath);
+        const query = new URLSearchParams({
+          redirect: target,
+          rememberMe: String(rememberMe),
+        }).toString();
+        // /api/v1/auth/github is a backend 302 OAuth redirect, not a Next.js route
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+        window.location.href = `/api/v1/auth/github?${query}`;
+      }
+    },
+    []
+  );
 
-  const loginWithGoogle = useCallback((redirectPath?: string) => {
-    if (typeof window !== "undefined") {
-      const target = sanitizeRedirectPath(redirectPath);
-      const query = new URLSearchParams({ redirect: target }).toString();
-      // /api/v1/auth/google is a backend 302 OAuth redirect, not a Next.js route
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-      window.location.href = `/api/v1/auth/google?${query}`;
-    }
-  }, []);
+  const loginWithGoogle = useCallback(
+    (redirectPath?: string, rememberMe = true) => {
+      if (typeof window !== "undefined") {
+        const target = sanitizeRedirectPath(redirectPath);
+        const query = new URLSearchParams({
+          redirect: target,
+          rememberMe: String(rememberMe),
+        }).toString();
+        // /api/v1/auth/google is a backend 302 OAuth redirect, not a Next.js route
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+        window.location.href = `/api/v1/auth/google?${query}`;
+      }
+    },
+    []
+  );
 
   const requestEmailOtp = useCallback(
     async (email: string): Promise<EmailOtpRequestResponse> => {
@@ -205,7 +215,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const verifyEmailOtp = useCallback(
-    async (email: string, code: string): Promise<SanitizedUser> => {
+    async (
+      email: string,
+      code: string,
+      options?: { rememberMe?: boolean; displayName?: string }
+    ): Promise<SanitizedUser> => {
+      const rememberMe = options?.rememberMe ?? true;
       const response = await apiFetch<AuthTokensResponse>(
         "/api/v1/auth/email/verify-otp",
         {
@@ -213,13 +228,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           body: JSON.stringify({
             email: email.trim().toLowerCase(),
             code: code.trim().toUpperCase(),
+            rememberMe,
+            ...(options?.displayName?.trim()
+              ? { displayName: options.displayName.trim() }
+              : {}),
           }),
         }
       );
-      setStoredTokens({
-        accessToken: response.data.accessToken,
-        refreshToken: response.data.refreshToken,
-      });
+      setStoredTokens(
+        {
+          accessToken: response.data.accessToken,
+          refreshToken: response.data.refreshToken,
+        },
+        rememberMe
+      );
       const normalizedUser: SanitizedUser = {
         ...response.data.user,
         role: normalizeRole(response.data.user.role),
@@ -259,8 +281,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const setSessionFromTokens = useCallback(
-    async (tokens: AuthTokenPair): Promise<SanitizedUser | null> => {
-      setStoredTokens(tokens);
+    async (
+      tokens: AuthTokenPair,
+      rememberMe = true
+    ): Promise<SanitizedUser | null> => {
+      setStoredTokens(tokens, rememberMe);
       setIsLoading(true);
       try {
         const response = await apiFetch<SanitizedUser>("/api/v1/auth/me", {
@@ -302,10 +327,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       role: user ? normalizeRole(user.role) : "GUEST",
       isAuthenticated: Boolean(user),
       isLoading,
-      isAuthModalOpen,
-      authModalRedirect,
       openAuthModal,
-      closeAuthModal,
       loginWithGitHub,
       loginWithGoogle,
       requestEmailOtp,
@@ -318,10 +340,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [
       user,
       isLoading,
-      isAuthModalOpen,
-      authModalRedirect,
       openAuthModal,
-      closeAuthModal,
       loginWithGitHub,
       loginWithGoogle,
       requestEmailOtp,

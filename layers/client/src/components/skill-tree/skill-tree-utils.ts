@@ -69,11 +69,193 @@ export function flattenNodes(nodes: readonly SkillTreeNode[]): SkillTreeNode[] {
   return result;
 }
 
+export const PROGRAMMING_LANGUAGE_LEVELS = [
+  "Starter",
+  "Better",
+  "Intermediate",
+  "Welldone",
+  "Master",
+] as const;
+
+export const KNOWN_PROGRAMMING_LANGUAGES = [
+  "Python",
+  "Java",
+  "Javascript",
+  "Csharp",
+  "PHP",
+  "HTML/CSS",
+] as const;
+
+export function languageToSlug(language: string): string {
+  return language
+    .trim()
+    .toLowerCase()
+    .replace(/[/\s_]+/g, "-")
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+export function resolveLanguageFromSlug(
+  slug: string,
+  availableLanguages: readonly string[]
+): string {
+  const normalizedSlug = languageToSlug(decodeURIComponent(slug));
+  const combined = [...availableLanguages, ...KNOWN_PROGRAMMING_LANGUAGES];
+  const matched = combined.find(
+    (lang) => languageToSlug(lang) === normalizedSlug
+  );
+  if (matched) return matched;
+  const decoded = decodeURIComponent(slug).replace(/-/g, " ").trim();
+  return decoded.charAt(0).toUpperCase() + decoded.slice(1);
+}
+
+export interface TopicGroup {
+  key: string;
+  topic: string;
+  lessons: SkillTreeNode[];
+}
+
+export interface LevelGroup {
+  key: string;
+  level: string;
+  lessonCount: number;
+  topics: TopicGroup[];
+}
+
+export interface LanguageGroup {
+  key: string;
+  language: string;
+  lessonCount: number;
+  levels: LevelGroup[];
+}
+
+export function buildProgrammingLanguageGroups(
+  nodes: readonly SkillTreeNode[],
+  searchTerm = ""
+): LanguageGroup[] {
+  const flatLessons = flattenNodes(nodes);
+  const byLang = new Map<string, SkillTreeNode[]>();
+
+  for (const lesson of flatLessons) {
+    const lang = lesson.category || "Khác";
+    const list = byLang.get(lang);
+    if (list) {
+      list.push(lesson);
+    } else {
+      byLang.set(lang, [lesson]);
+    }
+  }
+
+  const orderedLanguages: string[] = [];
+  const seenLangs = new Set<string>();
+
+  for (const lang of byLang.keys()) {
+    orderedLanguages.push(lang);
+    seenLangs.add(lang.toLowerCase());
+  }
+
+  const cleanSearch = searchTerm.trim().toLowerCase();
+  for (const known of KNOWN_PROGRAMMING_LANGUAGES) {
+    if (seenLangs.has(known.toLowerCase())) continue;
+    if (cleanSearch && !known.toLowerCase().includes(cleanSearch)) continue;
+    orderedLanguages.push(known);
+    seenLangs.add(known.toLowerCase());
+  }
+
+  const groups: LanguageGroup[] = [];
+
+  for (const language of orderedLanguages) {
+    const lessons = byLang.get(language) ?? [];
+    const byLevel = new Map<string, SkillTreeNode[]>();
+
+    for (const lesson of lessons) {
+      const level = lesson.level?.trim() || "Khác";
+      const list = byLevel.get(level);
+      if (list) {
+        list.push(lesson);
+      } else {
+        byLevel.set(level, [lesson]);
+      }
+    }
+
+    const levelKeys: string[] = [];
+    const seenLevels = new Set<string>();
+    for (const canonical of PROGRAMMING_LANGUAGE_LEVELS) {
+      for (const existing of byLevel.keys()) {
+        if (existing.toLowerCase() === canonical.toLowerCase()) {
+          levelKeys.push(existing);
+          seenLevels.add(existing);
+        }
+      }
+    }
+    for (const existing of byLevel.keys()) {
+      if (!seenLevels.has(existing)) {
+        levelKeys.push(existing);
+      }
+    }
+
+    const levels: LevelGroup[] = levelKeys.map((level) => {
+      const levelLessons = [...(byLevel.get(level) ?? [])].sort(
+        (a, b) =>
+          (a.orderIndex ?? a.sortOrder) - (b.orderIndex ?? b.sortOrder)
+      );
+      const byTopic = new Map<string, SkillTreeNode[]>();
+
+      for (const lesson of levelLessons) {
+        const topic = lesson.topic?.trim() || "Chung";
+        const list = byTopic.get(topic);
+        if (list) {
+          list.push(lesson);
+        } else {
+          byTopic.set(topic, [lesson]);
+        }
+      }
+
+      const topics: TopicGroup[] = Array.from(byTopic.entries()).map(
+        ([topic, topicLessons]) => ({
+          key: `topic:${language}:${level}:${topic}`,
+          topic,
+          lessons: topicLessons,
+        })
+      );
+
+      return {
+        key: `level:${language}:${level}`,
+        level,
+        lessonCount: levelLessons.length,
+        topics,
+      };
+    });
+
+    groups.push({
+      key: `lang:${language}`,
+      language,
+      lessonCount: lessons.length,
+      levels,
+    });
+  }
+
+  return groups;
+}
+
 export function collectAllNodeIds(tracks: readonly SkillTrackSummary[]): string[] {
   const ids: string[] = [];
   for (const track of tracks) {
     for (const node of flattenNodes(track.nodes)) {
       ids.push(node.id);
+    }
+    if (track.track === "Programming_Language") {
+      for (const lang of buildProgrammingLanguageGroups(track.nodes)) {
+        if (lang.lessonCount > 0) {
+          ids.push(lang.key);
+        }
+        for (const lvl of lang.levels) {
+          ids.push(lvl.key);
+          for (const topic of lvl.topics) {
+            ids.push(topic.key);
+          }
+        }
+      }
     }
   }
   return ids;
@@ -116,7 +298,16 @@ function matchesNode(
     return true;
   }
 
-  const haystack = `${node.title} ${node.category} ${node.slug}`.toLowerCase();
+  const haystack = [
+    node.title,
+    node.category,
+    node.level ?? "",
+    node.topic ?? "",
+    node.summary ?? "",
+    node.slug,
+  ]
+    .join(" ")
+    .toLowerCase();
   return haystack.includes(searchTerm);
 }
 
