@@ -4,6 +4,7 @@ import {
   REQUEST_ID_HEADER_CANONICAL,
   resolveRequestId,
 } from "@/lib/logger";
+import { buildSecurityHeaders } from "@/lib/security-headers";
 
 export function proxy(request: NextRequest): NextResponse {
   const requestId = resolveRequestId(request.headers);
@@ -18,6 +19,12 @@ export function proxy(request: NextRequest): NextResponse {
   });
 
   response.headers.set(REQUEST_ID_HEADER_CANONICAL, requestId);
+
+  const isDev = process.env.NODE_ENV !== "production";
+  for (const header of buildSecurityHeaders(isDev)) {
+    response.headers.set(header.key, header.value);
+  }
+
   return response;
 }
 

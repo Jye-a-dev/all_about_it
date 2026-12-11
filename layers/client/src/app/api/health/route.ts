@@ -35,37 +35,47 @@ export async function GET(request: NextRequest): Promise<NextResponse<ClientHeal
   let httpStatus = 200;
 
   if (isDeepCheck) {
-    const serverInternalUrl = process.env.SERVER_INTERNAL_URL || "http://localhost:3000";
+    const serverInternalUrl = process.env.SERVER_INTERNAL_URL?.trim();
     const upstreamStart = performance.now();
-    try {
-      const upstream = await fetch(`${serverInternalUrl}/api/health`, {
-        cache: "no-store",
-        headers: {
-          [REQUEST_ID_HEADER_CANONICAL]: requestId,
-        },
-        signal: AbortSignal.timeout(2500),
-      });
-      const latencyMs = Math.round((performance.now() - upstreamStart) * 100) / 100;
-      if (upstream.ok) {
-        checks.server = { status: "up", latencyMs };
-      } else {
+    if (!serverInternalUrl) {
+      checks.server = {
+        status: "down",
+        latencyMs: 0,
+        detail: "SERVER_INTERNAL_URL is not configured",
+      };
+      overallStatus = "degraded";
+      httpStatus = 503;
+    } else {
+      try {
+        const upstream = await fetch(`${serverInternalUrl.replace(/\/+$/, "")}/api/health`, {
+          cache: "no-store",
+          headers: {
+            [REQUEST_ID_HEADER_CANONICAL]: requestId,
+          },
+          signal: AbortSignal.timeout(2500),
+        });
+        const latencyMs = Math.round((performance.now() - upstreamStart) * 100) / 100;
+        if (upstream.ok) {
+          checks.server = { status: "up", latencyMs };
+        } else {
+          checks.server = {
+            status: "down",
+            latencyMs,
+            detail: `Upstream returned HTTP ${upstream.status}`,
+          };
+          overallStatus = "degraded";
+          httpStatus = 503;
+        }
+      } catch (error) {
+        const latencyMs = Math.round((performance.now() - upstreamStart) * 100) / 100;
         checks.server = {
           status: "down",
           latencyMs,
-          detail: `Upstream returned HTTP ${upstream.status}`,
+          detail: error instanceof Error ? error.message : "Upstream unreachable",
         };
         overallStatus = "degraded";
         httpStatus = 503;
       }
-    } catch (error) {
-      const latencyMs = Math.round((performance.now() - upstreamStart) * 100) / 100;
-      checks.server = {
-        status: "down",
-        latencyMs,
-        detail: error instanceof Error ? error.message : "Upstream unreachable",
-      };
-      overallStatus = "degraded";
-      httpStatus = 503;
     }
   }
 

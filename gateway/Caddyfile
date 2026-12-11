@@ -20,10 +20,11 @@
 	request_header @no_request_id X-Request-Id {http.request.uuid}
 
 	header {
-		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
 		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
 		X-Request-Id {http.request.header.X-Request-Id}
 		-Server
 	}
@@ -61,21 +62,11 @@
 		}
 	}
 
+	# AI Copilot (:3100) is reserved for v_0.0.2; return controlled 503 JSON in v_0.0.1
+	# v_0.0.2: restore reverse_proxy ai:{$AI_PORT} with flush_interval -1
 	handle /ai/* {
-		request_body {
-			max_size 2MB
-		}
-		reverse_proxy ai:{$AI_PORT} {
-			flush_interval -1
-			header_up X-Real-IP {remote_host}
-			header_up X-Forwarded-Proto {scheme}
-			header_up X-Request-Id {http.request.header.X-Request-Id}
-			header_down X-Request-Id {http.request.header.X-Request-Id}
-			transport http {
-				dial_timeout 5s
-				response_header_timeout 120s
-			}
-		}
+		header Content-Type application/json
+		respond `{"success":false,"statusCode":503,"error":"Service Unavailable","message":"AI Copilot layer (:3100) is reserved for v_0.0.2"}` 503
 	}
 
 	handle /admin* {

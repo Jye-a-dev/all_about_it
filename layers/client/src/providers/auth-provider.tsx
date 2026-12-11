@@ -22,7 +22,7 @@ import {
   setStoredTokens,
   setUnauthorizedHandler,
 } from "@/lib/api-client";
-import { sanitizeRedirectPath } from "@/lib/redirect";
+import { sanitizeRedirectPath } from "@/lib/security-guard";
 import type {
   AuthTokenPair,
   AuthTokensResponse,
@@ -91,7 +91,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   >(undefined);
 
   const openAuthModal = useCallback((redirectPath?: string) => {
-    setAuthModalRedirect(redirectPath);
+    setAuthModalRedirect(
+      redirectPath !== undefined ? sanitizeRedirectPath(redirectPath) : undefined
+    );
     setIsAuthModalOpen(true);
   }, []);
 
@@ -124,7 +126,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUnauthorizedHandler(() => {
       setUser(null);
       if (!isCallbackRoute && !canAccessRoute("GUEST", pathname)) {
-        router.replace(`/401?redirect=${encodeURIComponent(pathname)}`);
+        const safeTarget = sanitizeRedirectPath(pathname);
+        router.replace(`/401?redirect=${encodeURIComponent(safeTarget)}`);
       }
     });
 

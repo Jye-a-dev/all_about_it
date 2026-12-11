@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { ShieldAlert } from "lucide-react";
 import type { Role } from "@/config/rbac.config";
 import { usePermission } from "@/hooks/use-permission";
+import { sanitizeRedirectPath } from "@/lib/security-guard";
 
 export interface RoleGuardProps {
   minRole: Role;
@@ -33,9 +34,10 @@ export function RoleGuard({
     }
 
     if (isAuthenticated) {
-      router.replace(fallbackTo);
+      router.replace(sanitizeRedirectPath(fallbackTo, "/403"));
     } else {
-      router.replace(`/401?redirect=${encodeURIComponent(pathname)}`);
+      const safeTarget = sanitizeRedirectPath(pathname);
+      router.replace(`/401?redirect=${encodeURIComponent(safeTarget)}`);
     }
   }, [mode, isLoading, allowed, isAuthenticated, router, fallbackTo, pathname]);
 

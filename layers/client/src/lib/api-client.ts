@@ -1,4 +1,11 @@
 import { env } from "@/config/env";
+import {
+  clearCsrfCookie,
+  CSRF_HEADER_NAME,
+  ensureCsrfToken,
+  MUTATING_HTTP_METHODS,
+  REQUESTED_WITH_HEADER,
+} from "@/lib/security-guard";
 import type { AuthTokenPair, AuthTokensResponse } from "@/types/auth";
 
 export interface ApiEnvelope<T> {
@@ -80,6 +87,7 @@ export function clearStoredTokens(): void {
     storage.removeItem(ACCESS_TOKEN_KEY);
     storage.removeItem(REFRESH_TOKEN_KEY);
   }
+  clearCsrfCookie();
 }
 
 function resolveApiPath(path: string): string {
@@ -147,9 +155,14 @@ async function performRefresh(): Promise<AuthTokenPair | null> {
     }
 
     try {
+      const csrfToken = ensureCsrfToken();
       const response = await fetch(resolveApiPath("/api/v1/auth/refresh"), {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          [REQUESTED_WITH_HEADER]: "XMLHttpRequest",
+          [CSRF_HEADER_NAME]: csrfToken,
+        },
         body: JSON.stringify({ refreshToken: tokens.refreshToken }),
         credentials: "include",
       });
@@ -189,9 +202,18 @@ async function executeFetch<T>(
   options: RequestInit,
   canRetry: boolean
 ): Promise<ApiEnvelope<T>> {
+  const method = (options.method ?? "GET").toUpperCase();
   const headers = new Headers(options.headers);
   if (!headers.has("Content-Type") && !(options.body instanceof FormData)) {
     headers.set("Content-Type", "application/json");
+  }
+  if (MUTATING_HTTP_METHODS.has(method)) {
+    if (!headers.has(REQUESTED_WITH_HEADER)) {
+      headers.set(REQUESTED_WITH_HEADER, "XMLHttpRequest");
+    }
+    if (!headers.has(CSRF_HEADER_NAME)) {
+      headers.set(CSRF_HEADER_NAME, ensureCsrfToken());
+    }
   }
 
   const stored = getStoredTokens();

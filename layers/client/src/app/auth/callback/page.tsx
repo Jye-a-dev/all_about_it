@@ -7,7 +7,7 @@ import { Loader2, LogIn, ShieldAlert } from "lucide-react";
 import { MinimalShell } from "@/components/layout/minimal-shell";
 import { Button } from "@/components/ui/button";
 import { apiFetch } from "@/lib/api-client";
-import { sanitizeRedirectPath } from "@/lib/redirect";
+import { sanitizeRedirectPath } from "@/lib/security-guard";
 import { useAuth } from "@/providers/auth-provider";
 import type { AuthTokensResponse } from "@/types/auth";
 
@@ -73,6 +73,14 @@ function AuthCallbackHandler() {
         hashParams.get("redirect") ?? searchParams.get("redirect")
       );
 
+      if (
+        typeof window !== "undefined" &&
+        window.history?.replaceState &&
+        (accessToken || refreshToken || code || state || error)
+      ) {
+        window.history.replaceState(null, "", "/auth/callback");
+      }
+
       if (error) {
         if (isMountedRef.current) {
           setRetryRedirect(redirectTo);
@@ -83,9 +91,6 @@ function AuthCallbackHandler() {
 
       try {
         if (accessToken) {
-          if (typeof window !== "undefined" && window.history?.replaceState) {
-            window.history.replaceState(null, "", "/auth/callback");
-          }
           const loadedUser = await setSessionRef.current({
             accessToken,
             refreshToken: refreshToken ?? "",
